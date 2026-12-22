@@ -50,6 +50,28 @@ class HybridConfig:
     max_tokens: int = 6000
     output_chars: int = 6000
     context_chars: int = 90000
+    # Hybrid-v2 quality levers (workflow/hybrid_v2.py). Off by default
+    # so v1 behaviour and past bench arms reproduce exactly; each flag
+    # ablates independently. Bounds keep spend escalation-only.
+    use_probes: bool = False
+    use_tournament: bool = False
+    max_probes: int = 10
+    probe_repair_rounds: int = 1
+    probe_repair_steps: int = 4
+    tournament_steps: int = 8
+    tournament_repair_rounds: int = 1
+    tournament_repair_steps: int = 4
+    tournament_deadline_s: float = 240
+    tournament_min_remaining_usd: float = 0.005
+    extra_prompt: str = ""  # tournament strategy addendum
+
+    @classmethod
+    def v2(cls, **overrides):
+        """Hybrid-v2 preset: probes + failure-only tournament."""
+        cfg = cls(use_probes=True, use_tournament=True)
+        for key, value in overrides.items():
+            setattr(cfg, key, value)
+        return cfg
 
 
 def parse_step(text):
@@ -185,7 +207,9 @@ class HybridRunner:
             "the implementation and tests/ should remain. Do not leave "
             "test files at the workspace root.\n"
             "- Minimal, maintainable change; preserve existing public "
-            "behaviour the brief does not ask to change.")
+            "behaviour the brief does not ask to change."
+            + (f"\nStrategy for this attempt:\n{cfg.extra_prompt}"
+               if cfg.extra_prompt else ""))
 
     def _initial_messages(self, brief, files):
         contracts = "\n\n".join(

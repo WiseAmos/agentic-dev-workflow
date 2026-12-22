@@ -35,6 +35,7 @@ for _p in (str(REPO_ROOT), str(BENCH_DIR)):
 import evaluate as ev  # noqa: E402
 from run_suite import CONTRACTS  # noqa: E402
 from workflow.hybrid import HybridConfig, HybridRunner  # noqa: E402
+from workflow.hybrid_v2 import HybridV2Runner  # noqa: E402
 from workflow.model import BudgetTracker, FakeModel, OpenRouterModel  # noqa: E402
 
 APPEND_LOCK = threading.Lock()
@@ -60,12 +61,28 @@ def run_one(manifest_path, task, args, budget):
         model = OpenRouterModel(model=args.or_model,
                                 timeout=args.timeout, retries=1,
                                 budget=budget)
-    config = HybridConfig(max_steps=args.max_steps,
-                          repair_rounds=args.repair_rounds,
-                          repair_steps=args.repair_steps,
-                          tier=task.get("tier", "app"))
-    runner = HybridRunner(target, model=model, config=config,
-                          contracts=CONTRACTS)
+    v2 = args.hybrid_v2 or args.probes or args.tournament
+    config = HybridConfig(
+        max_steps=args.max_steps, repair_rounds=args.repair_rounds,
+        repair_steps=args.repair_steps, tier=task.get("tier", "app"),
+        use_probes=args.hybrid_v2 or args.probes,
+        use_tournament=args.hybrid_v2 or args.tournament,
+        max_probes=args.max_probes,
+        probe_repair_rounds=args.probe_repair_rounds,
+        tournament_steps=args.tournament_steps)
+    if args.no_probes:
+        config.use_probes = False
+    if args.no_tournament:
+        config.use_tournament = False
+    factory = None
+    if v2 and args.model != "fake":
+        factory = lambda name: OpenRouterModel(  # noqa: E731
+            model=args.or_model, timeout=args.timeout, retries=1,
+            budget=budget)
+    runner_cls = HybridV2Runner if v2 else HybridRunner
+    runner = runner_cls(target, model=model, config=config,
+                        contracts=CONTRACTS,
+                        **({"model_factory": factory} if v2 else {}))
     t0 = time.monotonic()
     error = None
     try:
@@ -93,13 +110,15 @@ def _record(manifest_path, task, target, result, error, wall, args):
             "harness_error": error or result.get("error"),
             "rounds": 1 + result["repair_rounds_used"],
             "hybrid_steps": result["steps_used"],
-            "hybrid_submitted": result["submitted"]}
-    record = ev.evaluate_task(task["id"], target, system="hybrid",
+            "hybrid_submitted": result["submitted"],
+            "hybrid_v2": result.get("hybrid_v2")}
+    system = "hybrid-v2" if meta["hybrid_v2"] else "hybrid"
+    record = ev.evaluate_task(task["id"], target, system=system,
                               meta=meta, manifest_path=manifest_path)
     record.update({k: meta[k] for k in
                    ("simulated_gates", "harness_stage", "harness_error",
                     "rounds", "simulated_human_minutes_est",
-                    "hybrid_steps", "hybrid_submitted")})
+                    "hybrid_steps", "hybrid_submitted", "hybrid_v2")})
     if args.runs_file:
         with APPEND_LOCK:
             ev.append_run(args.runs_file, record)
@@ -131,6 +150,19 @@ def main(argv=None):
     ap.add_argument("--repair-rounds", type=int, default=2)
     ap.add_argument("--repair-steps", type=int, default=6)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--hybrid-v2", action="store_true",
+                    help="edge probes + failure-only tournament")
+    ap.add_argument("--probes", action="store_true",
+                    help="ablation: probes only")
+    ap.add_argument("--tournament", action="store_true",
+                    help="ablation: tournament only")
+    ap.add_argument("--no-probes", action="store_true",
+                    help="ablation: disable probes (with --hybrid-v2)")
+    ap.add_argument("--no-tournament", action="store_true",
+                    help="ablation: disable tournament (with --hybrid-v2)")
+    ap.add_argument("--max-probes", type=int, default=10)
+    ap.add_argument("--probe-repair-rounds", type=int, default=1)
+    ap.add_argument("--tournament-steps", type=int, default=8)
     ap.add_argument("--out", required=True)
     ap.add_argument("--runs-file")
     ap.add_argument("--skip-existing", action="store_true")
@@ -159,26 +191,42 @@ def main(argv=None):
     return 0
 
 
-def _summary(records, budget, args, t0):
+def _cost_metrics(records):
+    cost = sum(r["cost_usd"] or 0 for r in records)
+    complete = sum(1 for r in records if r["completed"])
+    hidden = sum(r["hidden_tests_passed"] for r in records)
+    v2 = [(r.get("hybrid_v2") or {}) for r in records]
     return {
-        "n": len(records),
-        "complete": sum(1 for r in records if r["completed"]),
-        "hidden_passed": sum(r["hidden_tests_passed"] for r in records),
-        "hidden_total": sum(r["hidden_tests_total"] for r in records),
-        "model_calls": sum(r["model_calls"] for r in records),
-        "cost_usd": round(sum(r["cost_usd"] or 0 for r in records), 6),
-        "wall_minutes_sum": round(
-            sum(r["wall_minutes"] for r in records), 2),
-        "elapsed_minutes": round((time.monotonic() - t0) / 60, 2),
-        "gate_blocking": sum(r["gate_blocking"] for r in records),
-        "dsa_defects": sum(r["dsa_defects"] for r in records),
-        "security_critical": sum(r["security_critical"] for r in records),
-        "security_high": sum(r["security_high"] for r in records),
-        "budget": budget.snapshot() if budget else None,
-        "project_total_usd": round(args.prior_spend_usd + sum(
-            r["cost_usd"] or 0 for r in records), 6),
-    }
+        "calls_per_task": round(
+            sum(r["model_calls"] for r in records)
+            / max(1, len(records)), 2),
+        "cost_per_completed_usd": round(cost / max(1, complete), 6),
+        "cost_per_hidden_test_usd": round(cost / max(1, hidden), 6),
+        "tournament_triggered": sum(
+            1 for v in v2 if v.get("tournament", {}).get("triggered")),
+        "probe_cited": sum(v.get("probe_cited", 0) for v in v2),
+        "probe_passed": sum(v.get("probe_passed", 0) for v in v2)}
 
+
+def _summary(records, budget, args, t0):
+    total = lambda key: sum(r[key] for r in records)  # noqa: E731
+    cost = sum(r["cost_usd"] or 0 for r in records)
+    return {
+        "n": len(records), "complete": sum(
+            1 for r in records if r["completed"]),
+        "hidden_passed": total("hidden_tests_passed"),
+        "hidden_total": total("hidden_tests_total"),
+        "model_calls": total("model_calls"),
+        "cost_usd": round(cost, 6),
+        "wall_minutes_sum": round(total("wall_minutes"), 2),
+        "elapsed_minutes": round((time.monotonic() - t0) / 60, 2),
+        "gate_blocking": total("gate_blocking"),
+        "dsa_defects": total("dsa_defects"),
+        "security_critical": total("security_critical"),
+        "security_high": total("security_high"),
+        **_cost_metrics(records),
+        "budget": budget.snapshot() if budget else None,
+        "project_total_usd": round(args.prior_spend_usd + cost, 6)}
 
 if __name__ == "__main__":
     sys.exit(main())

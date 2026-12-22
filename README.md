@@ -92,7 +92,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (93 tests):
+# Run this project's own test suite (106 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -175,7 +175,7 @@ output, reasoning disabled), a deliberately cheap model. Development
 set: 20 tasks (bugfix, feature, greenfield, DSA, security, refactor,
 longitudinal, scale), 260 hidden tests, scored by the same evaluator
 for every system. Every attempt counts, including failures and
-timeouts. Total project spend across all runs: $1.15.
+timeouts. Total project spend across all runs: $1.39 of a $2.00 cap.
 
 | system | complete | hidden | calls | cost | wall-min | gate-blocking | DSA defects |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -240,8 +240,68 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 93/93 tests, and this repo passes its own
+rerun. Current state: 106/106 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
+
+### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
+
+Built after the held-out tie, aimed at the single-edge-case misses
+both configurations shared. Design is escalation-only so cost stays
+reasonable:
+
+- **Edge probes (1 extra model call per task).** An adversary that
+  has not seen the implementation writes adversarial tests from the
+  brief/contracts and starter API surface only (boundaries, empty,
+  duplicates, authz/IDOR, pagination, overflow, idempotency, error
+  shapes), run jailed from a separate `_probes/` directory. A probe
+  may force repair only if it cites a verbatim brief/contract clause
+  (deterministic substring check, not model grading); uncited,
+  misquoted, unsafe or assert-free probes are Gate 2 advisory only
+  and never trigger repair. Probe repair is bounded (1 round x 4
+  steps, best-so-far restore on degradation); passing cited probes
+  ship as `tests/test_probes.py`.
+- **Tournament escalation (failure-only).** Only when blocking
+  findings, unexecuted tests or cited probe failures remain: two
+  parallel attempts in separate workspaces (minimal-diff from the
+  incumbent vs rewrite-from-contract from the starter), winner chosen
+  deterministically by tests + cited-probe passes + findings + calls
+  against the incumbent, never self-graded. Losers are discarded;
+  their calls and cost are counted. A clean first pass never pays
+  for a tournament, and it is skipped when budget headroom is small.
+- **Ablation flags:** `--hybrid-v2`, `--probes`, `--tournament`,
+  `--no-probes`, `--no-tournament` on `bench/run_hybrid.py`.
+
+Second fresh held-out set (suite-v6, 8 tasks, 100 hidden tests,
+untouched before the run; same model, same scoring, every attempt
+counted). Hybrid-v2 was frozen and run first, comparators after on
+the same set:
+
+| system | complete | hidden | calls | cost | $/completed | $/hidden test | gate-blocking | DSA |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| hybrid shell loop + gates | 6/8 | 97/100 | 91 | $0.075 | $0.0126 | $0.00078 | 0 | 0 |
+| hybrid-v2 (+ probes/tournament) | 5/8 | 95/100 | 119 | $0.104 | $0.0207 | $0.00109 | 1 | 0 |
+| ours, no reviewers | 3/8 | 92/100 | 20 | $0.049 | $0.0163 | $0.00053 | 1 | 0 |
+| Aider 0.86.2 | 3/8 | 85/100 | 24 | $0.016 | $0.0052 | $0.00018 | 3 | 2 |
+
+**Hybrid-v2 did not earn its cost on this set.** It completed fewer
+tasks and passed fewer hidden tests than plain hybrid at 1.3x the
+calls and 1.4x the cost, so cost per completed task was 1.6x worse.
+Diagnosis from the run records: the cited-clause guard was too
+strict in practice. Of 82 probes, only 2 cited a clause verbatim
+enough to be repair-forcing (1 passed, 1 repair round used); 80 were
+advisory-only, and 14 advisory probes failed, including on tasks
+that then missed hidden tests, without being allowed to force a
+repair. The tournament triggered on 2/8 tasks and produced no
+completion gain. The mechanism is kept behind its flag, off by
+default, because the idea is not disproven, only this guard
+threshold on this model and set. Fixing it means loosening citation
+matching without letting invented requirements force repairs, then
+proving it on another fresh set. Until then, plain hybrid is the
+recommended configuration: best completion and hidden tests here,
+zero gate-blocking or DSA defects, and the cheapest cost per
+completed task of our configurations. Aider remains cheapest per
+hidden test and worst on defects. One set of 8 tasks is small;
+treat the ranking as evidence, not proof.
 
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets. The
@@ -269,10 +329,11 @@ held-out comparisons are planned.
 ```
 workflow/    CLI and runner: init, check, proof, ledger, scale,
              prompts, run/approve/reject/resume/status, gates,
-             model adapters, jailed file tools, shell jail, hybrid
+             model adapters, jailed file tools, shell jail, hybrid,
+             hybrid-v2 probes/tournament
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (93)
+tests/       unit tests (106)
 ```
 
 ## Contributing
