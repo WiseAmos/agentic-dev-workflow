@@ -189,7 +189,7 @@ workflow/    CLI and runner: init, check, proof, ledger, scale, prompts,
              jailed file tools
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (75)
+tests/       unit tests (93)
 ```
 
 ## Licence
