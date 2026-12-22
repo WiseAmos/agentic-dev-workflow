@@ -357,7 +357,7 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 121/132 tests, and this repo passes its own
+rerun. Current state: 132/132 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
 
 ### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
