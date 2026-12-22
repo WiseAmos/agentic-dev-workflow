@@ -98,8 +98,17 @@ the builder, inside the contract, gates, tests and proof flow. You
 sign in to Claude Code yourself; dokime never reads, stores or
 routes subscription credentials, and strips API keys from the child
 environment so subscription login is what gets used. Model choice
-(`opus`, `sonnet`, `haiku`) is passed to `claude --model`, so you
-never enter Claude Code just to switch model.
+is passed to `claude --model`, so you never enter Claude Code just
+to switch model. Claude Code has no documented headless
+"list models" command, so dokime discovers legitimately: documented
+aliases (`default`, `best`, `fable`, `sonnet`, `opus`, `haiku`,
+`sonnet[1m]`, `opus[1m]`, `opusplan`, which float to the latest
+version inside Claude Code), model names parsed from your installed
+binary's `claude --help`, and models already configured in Claude
+Code settings files (`model`, `availableModels`, `modelOverrides`).
+Settings only, never credentials or account state. Any custom model
+string also works: `/model <full-id>` passes verbatim to
+`claude --model`, so new models work the day they ship.
 
 ```text
 dokime> /connect claude-code
@@ -130,8 +139,14 @@ dokime --provider anthropic --model claude-sonnet-4-5
 **OpenRouter / OpenAI-compatible / local:** `/connect openrouter`
 with `OPENROUTER_API_KEY`, or `/connect openai` with
 `OPENAI_API_KEY` or `OPENAI_BASE_URL` (local servers included).
-Invalid provider/model combinations are rejected with the valid
-choices listed, on the CLI and in `/model`. Usage and cost are
+Model lists are fetched live from each provider (Anthropic
+`/v1/models`, OpenRouter `/models`, OpenAI-compatible `/models`),
+cached for 6 hours (`/model refresh` forces a refetch,
+`DOKIME_MODEL_CACHE_TTL` tunes it), with a labelled offline
+fallback. `/model list <filter>` searches large catalogs. Invalid
+provider/model combinations are rejected with the valid choices
+listed, on the CLI and in `/model`; custom model ids are accepted
+where the provider supports them. Usage and cost are
 tracked per session (`/cost`); for the Claude Code provider the
 reported `total_cost_usd` and session id land in the proof bundle.
 No config file is required to start; without a provider, dokime
@@ -209,7 +224,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (132 tests):
+# Run this project's own test suite (139 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -447,11 +462,12 @@ held-out comparisons are planned.
 workflow/    dokime terminal UI (inspect, sessions, slash commands),
              CLI and runner: init, check, proof, ledger, scale,
              prompts, run/approve/reject/resume/status, gates,
-             model adapters (Claude, OpenRouter, OpenAI-compatible),
+             model adapters + dynamic model catalogs (Claude Code,
+             Anthropic, OpenRouter, OpenAI-compatible),
              jailed file tools, shell jail, hybrid, hybrid-v2
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (132)
+tests/       unit tests (139)
 ```
 
 ## Contributing

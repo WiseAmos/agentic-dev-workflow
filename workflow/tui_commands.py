@@ -7,10 +7,10 @@ import sys
 
 from . import gates, ledger as ledger_mod
 from .inspect import format_inspection, inspect_workspace, scaffold
-from .providers import (DEFAULT_MODELS, PROVIDER_MODELS, PROVIDERS,
-                        claude_code_cli, normalise_provider,
-                        provider_status, save_config,
-                        validate_provider_model)
+from .model_catalog import filter_models, list_models
+from .providers import (DEFAULT_MODELS, PROVIDERS, claude_code_cli,
+                        normalise_provider, provider_status,
+                        save_config, validate_provider_model)
 from .sessions import compact_history
 
 SLASH_COMMANDS = {
@@ -31,7 +31,7 @@ SLASH_COMMANDS = {
     "/proof": "show the latest proof bundle summary",
     "/ledger": "show the refusal ledger",
     "/connect [provider]": "connect a provider (claude-code, anthropic, openrouter, openai)",
-    "/model [name]": "models within the connected provider",
+    "/model [name|list [filter]|refresh]": "live models in provider",
     "/config": "show / set tier, permissions, plan, stream",
     "/doctor": "environment health check",
     "/cost": "calls and cost this session",
@@ -244,11 +244,22 @@ class CommandsMixin:
         self._save_choice()
         _model, label, _hint = self.model()
         self.say(f"connected: {label}")
-        self.say("models here: " + ", ".join(PROVIDER_MODELS[provider])
-                 + "  (/model <name> to switch)")
+        models, source = list_models(provider, self.environ,
+                                     root=self.root)
+        shown, total = filter_models(models, "", limit=12)
+        self.say(f"models here ({source}, {total}): "
+                 + ", ".join(shown)
+                 + (" ..." if total > len(shown) else "")
+                 + "  (/model list [filter], /model <name>)")
 
     def cmd_model(self, arg):
-        if arg and arg != "list":
+        parts = arg.split(None, 1) if arg else []
+        verb = parts[0].lower() if parts else ""
+        if verb in ("list", "search", "refresh"):
+            query = parts[1] if len(parts) > 1 else ""
+            self._show_models(query, refresh=verb == "refresh")
+            return
+        if arg:
             if not self.provider:
                 self.say("No provider connected yet. /connect first "
                          "(claude-code, anthropic, openrouter, "
@@ -261,14 +272,30 @@ class CommandsMixin:
             self.model_name = arg
             self._model = None
             self._save_choice()
+        self._show_models("")
+
+    def _show_models(self, query, refresh=False):
         _model, label, hint = self.model()
         self.say(f"provider: {self.provider or '(none; /connect)'}")
         self.say(f"model: {label}")
-        if self.provider in PROVIDER_MODELS:
-            self.say(f"models in {self.provider} (/model <name>):")
-            for choice in PROVIDER_MODELS[self.provider]:
+        if self.provider in PROVIDERS:
+            models, source = list_models(
+                self.provider, self.environ, root=self.root,
+                refresh=refresh)
+            shown, total = filter_models(models, query)
+            self.say(f"models in {self.provider} ({source}, "
+                     f"{total} shown of {len(models)}; "
+                     "/model <name> to switch, "
+                     "/model list <filter> to search):")
+            for choice in shown:
                 mark = "*" if choice == self.model_name else " "
                 self.say(f" {mark} {choice}")
+            if total > len(shown):
+                self.say(f"  ... {total - len(shown)} more; "
+                         "narrow with /model list <filter>")
+            if self.provider == "claude-code":
+                self.say("  any custom model string also works: "
+                         "/model <full-id> passes to claude --model")
         else:
             self.say("Connect a provider first: /connect claude-code "
                      "(Pro/Max), /connect anthropic, "

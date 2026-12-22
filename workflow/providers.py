@@ -9,7 +9,8 @@ scripted demo model. Dokime never reads Claude Code credentials.
 import json
 from pathlib import Path
 
-from .anthropic_model import CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL
+from .anthropic_model import DEFAULT_CLAUDE_MODEL
+from .model_catalog import FALLBACK_MODELS
 
 # Provider connection (/connect) is separate from model selection
 # (/model), OpenCode-style. Claude Code is a provider, not a model.
@@ -19,13 +20,9 @@ PROVIDERS = {
     "openrouter": "OpenRouter",
     "openai": "OpenAI-compatible / local",
 }
-PROVIDER_MODELS = {
-    "claude-code": ["opus", "sonnet", "haiku"],
-    "anthropic": list(CLAUDE_MODELS),
-    "openrouter": ["qwen/qwen4-35b-a3b",
-                   "deepseek/deepseek-v4-flash-0731"],
-    "openai": ["gpt-4o-mini", "gpt-4o"],
-}
+# Offline fallback only; /model fetches the live catalog per provider
+# (see model_catalog.py). Claude Code aliases float to latest there.
+PROVIDER_MODELS = {k: list(v) for k, v in FALLBACK_MODELS.items()}
 DEFAULT_MODELS = {"claude-code": "sonnet",
                   "anthropic": DEFAULT_CLAUDE_MODEL,
                   "openrouter": "qwen/qwen4-35b-a3b",
@@ -71,8 +68,16 @@ def validate_provider_model(provider, model):
     known = PROVIDER_MODELS.get(provider, [])
     if model in known:
         return None
-    if provider == "claude-code" and model.startswith("claude-"):
-        return None  # full Claude model ids pass to claude --model
+    if provider == "claude-code":
+        # Any custom model string passes verbatim to claude --model:
+        # aliases, full ids, Bedrock/Vertex/Foundry ids, future
+        # models. Claude Code itself validates availability.
+        if model and not any(c.isspace() for c in model) \
+                and len(model) <= 200:
+            return None
+        return "model name must be one token, e.g. sonnet or claude-opus-4-5"
+    if provider == "anthropic" and model.startswith("claude-"):
+        return None  # full/custom Claude ids; live list via /model
     if provider == "openrouter" and "/" in model:
         return None  # any namespaced OpenRouter model
     if provider == "openai":

@@ -20,6 +20,10 @@ if record:
         fh.write(json.dumps({"argv": args,
                              "has_api_key": "ANTHROPIC_API_KEY"
                              in os.environ}) + "\\n")
+if args == ["--help"]:
+    print("Usage: claude --model <alias|name> e.g. opus, sonnet, "
+          "claude-opus-9-9, claude-sonnet-4-5")
+    sys.exit(0)
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 if mode == "auth":
     print("Error: not logged in. Please run /login", file=sys.stderr)
@@ -138,14 +142,17 @@ class ProviderModelSplitTest(unittest.TestCase):
             session.dispatch("/connect claude-code")
             session.dispatch("/model")
             session.dispatch("/model opus")
-            session.dispatch("/model gpt-4o")  # invalid in provider
+            session.dispatch("/model list opus")
+            session.dispatch("/model claude-opus-9-9")  # custom id
+            session.dispatch("/model opus")
             session.dispatch("/doctor")
             text = "\n".join(out)
             self.assertIn("Claude Code (Pro/Max subscription)", text)
             self.assertIn("connected:", text)
             self.assertIn("model opus", text)
-            self.assertIn("not available from provider claude-code",
-                          text)
+            self.assertIn("claude-opus-9-9", text)  # from --help
+            self.assertIn("documented aliases", text)
+            self.assertIn("any custom model string", text)
             self.assertIn("claude-code=ready", text)
             self.assertEqual(session.provider, "claude-code")
             self.assertEqual(session.model_name, "opus")
