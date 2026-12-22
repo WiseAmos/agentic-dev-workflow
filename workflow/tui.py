@@ -18,7 +18,8 @@ from pathlib import Path
 
 from . import gates, ledger as ledger_mod
 from .inspect import format_inspection, inspect_workspace, scaffold
-from .providers import resolve_model
+from .providers import (infer_provider, load_config, resolve_model,
+                        validate_provider_model)
 from .sessions import SessionStore, context_text
 from .tui_commands import CommandsMixin
 
@@ -67,13 +68,14 @@ class DokimeSession(CommandsMixin):
                  environ=None, demo=False, model_name=None, tier="app",
                  is_tty=None, builder_fn=None, approver=None,
                  resume=None, continue_session=False, new_session=False,
-                 stream=False):
+                 stream=False, provider=None):
         self.root = Path(root).expanduser()
         self.input = input_fn or (lambda prompt: input(prompt))
         self.out = output_fn or print
         self.environ = os.environ if environ is None else environ
         self.demo = demo
         self.model_name = model_name
+        self.provider = provider
         self.tier = tier
         self.stream = stream
         tty = sys.stdout.isatty() if is_tty is None else is_tty
@@ -87,6 +89,12 @@ class DokimeSession(CommandsMixin):
         self.store = SessionStore(self.root)
         self.session = self._initial_session(resume, continue_session,
                                              new_session)
+        saved = load_config(self.environ)
+        self.provider = (self.provider or self.session.get("provider")
+                         or saved.get("provider"))
+        self.model_name = (self.model_name
+                           or self.session.get("model")
+                           or saved.get("model"))
 
     def _initial_session(self, resume, continue_session, new_session):
         if new_session:
@@ -161,7 +169,8 @@ class DokimeSession(CommandsMixin):
             on_token = (lambda tok: self.out(tok)) if self.stream else None
             self._model, self._model_label, self._model_hint = resolve_model(
                 self.environ, demo=self.demo, model_name=self.model_name,
-                stream=self.stream, on_token=on_token)
+                stream=self.stream, on_token=on_token,
+                provider_name=self.provider)
         return self._model, self._model_label, self._model_hint
 
     def startup(self):
@@ -231,6 +240,7 @@ class DokimeSession(CommandsMixin):
                    "/permissions": self.cmd_permissions,
                    "/init": self.cmd_init, "/proof": self.cmd_proof,
                    "/ledger": self.cmd_ledger, "/model": self.cmd_model,
+                   "/connect": self.cmd_connect,
                    "/config": self.cmd_config, "/doctor": self.cmd_doctor,
                    "/cost": self.cmd_cost}.get(name)
         if handler is None:
@@ -298,42 +308,6 @@ class DokimeSession(CommandsMixin):
                 "- [ ] No secrets, no swallowed errors, no accidental "
                 "O(n^2), authz/ownership checked where relevant\n"
                 "- [ ] Proof bundle generated for Gate 2\n")
-
-    def _build(self, task, contract):
-        if self.builder_fn is not None:
-            return self.builder_fn(task, contract, self)
-        model, label, hint = self.model()
-        if model is None:
-            self.say(hint)
-            if not self.ask_yes("Run this task in demo mode instead?",
-                                default=False):
-                return None
-            self.demo, self._model = True, None
-            model, label, _ = self.model()
-        self.say(self.style.dim(f"building with {label} "
-                                "(jailed shell loop, gates after)..."))
-        from .hybrid import HybridConfig, HybridRunner
-        runner = HybridRunner(self.root, model,
-                              HybridConfig(tier=self.tier),
-                              contracts={"task-contract.md": contract})
-        result = runner.run(task)
-        self.session["calls"] = self.calls + result.get("model_calls", 0)
-        self.session["cost_usd"] = round(
-            self.cost_usd + result.get("cost_usd", 0.0), 6)
-        return result
-
-    def _diff_summary(self, result):
-        changed = result.get("changed_files") or []
-        self.say(f"changed files ({len(changed)}): "
-                 + (", ".join(changed[:12]) or "none"))
-        try:
-            r = subprocess.run(["git", "-C", str(self.root), "diff",
-                                "--stat"], capture_output=True, text=True,
-                               timeout=15)
-            if r.returncode == 0 and r.stdout.strip():
-                self.say(r.stdout.strip()[-800:])
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            self.say(self.style.dim(f"(git diff unavailable: {exc})"))
 
     def _reject(self, gate, task):
         reason = self.ask("Reason for rejection (goes to ledger): ") \
@@ -474,8 +448,15 @@ def main(argv=None):
     ap.add_argument("task", nargs="*", help="optional task, run immediately")
     ap.add_argument("--demo", action="store_true",
                     help="scripted model, full flow, no spend")
-    ap.add_argument("--model", help="model name, e.g. claude-sonnet-4-5 "
-                                    "(key from environment)")
+    ap.add_argument("--model", help="model within the provider, e.g. "
+                                    "--provider claude-code --model "
+                                    "sonnet, or --provider anthropic "
+                                    "--model claude-sonnet-4-5")
+    ap.add_argument("--provider",
+                    choices=("claude-code", "anthropic", "openrouter",
+                             "openai", "nim"),
+                    help="backend provider; claude-code uses your own "
+                         "claude binary and Pro/Max subscription")
     ap.add_argument("--tier", choices=sorted(gates.TIER_BLOCKS),
                     default="app")
     ap.add_argument("--continue", dest="continue_session",
@@ -486,10 +467,16 @@ def main(argv=None):
     ap.add_argument("--stream", action="store_true",
                     help="stream model output where the adapter supports it")
     args = ap.parse_args(argv)
+    provider = args.provider or infer_provider(args.model)
+    error = validate_provider_model(provider, args.model)
+    if error:
+        ap.error(error)
+    args.provider = provider
     target, task = args.target, " ".join(args.task) or None
     if target != "." and not Path(target).exists() and task is None:
         target, task = ".", target  # `dokime "fix the bug"` like Claude Code
     session = DokimeSession(target, demo=args.demo, model_name=args.model,
+                            provider=args.provider,
                             tier=args.tier, resume=args.resume,
                             continue_session=args.continue_session,
                             new_session=args.new, stream=args.stream)

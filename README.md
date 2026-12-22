@@ -79,34 +79,63 @@ where you left off. Slash commands: `/new`, `/sessions`, `/resume`,
 `/rename`, `/history`, `/compact`, `/status`, `/check`, `/diff`,
 `/undo` (pre-build checkpoint restore), `/plan` (contract only, no
 build), `/permissions ask|auto` (auto approves Gate 1 only, Gate 2
-always asks), `/init`, `/proof`, `/ledger`, `/model`, `/config`,
+always asks), `/init`, `/proof`, `/ledger`, `/connect`, `/model`, `/config`,
 `/doctor`, `/cost`, `/clear`, `/exit`. `@path` mentions include files
 as context. `--stream` streams model output where the adapter
 supports it.
 
-### Use it with Claude
+### Providers and models: /connect, then /model
 
-Dokime speaks the Anthropic Messages API, so a Claude account works
-through an API key from [console.anthropic.com](https://console.anthropic.com).
-A Claude Pro/Max subscription is not an API key, and dokime never
-reads Claude Code's stored credentials (if the Claude Code CLI is
-installed, `/doctor` detects it and you can use both side by side).
+Provider connection and model selection are separate, like OpenCode.
+`/connect` picks and checks a provider; `/model` picks a model
+within it. The choice persists in `~/.config/dokime/config.json`
+(provider/model only, never secrets) and in the session. `/doctor`
+shows connection status for every provider.
 
-```bash
-export ANTHROPIC_API_KEY=...        # stays in your shell, never logged
-dokime                              # defaults to claude-sonnet-4-5
-dokime --model claude-haiku-4-5     # cheaper/faster
-dokime --model claude-opus-4-5      # strongest
+**Claude Pro/Max subscription:** connect the Claude Code provider.
+Dokime invokes your own unmodified `claude` binary in print mode as
+the builder, inside the contract, gates, tests and proof flow. You
+sign in to Claude Code yourself; dokime never reads, stores or
+routes subscription credentials, and strips API keys from the child
+environment so subscription login is what gets used. Model choice
+(`opus`, `sonnet`, `haiku`) is passed to `claude --model`, so you
+never enter Claude Code just to switch model.
+
+```text
+dokime> /connect claude-code
+connected: Claude Code (Pro/Max subscription), model sonnet
+dokime> /model opus
 ```
 
-`/model` shows the picker and which keys are set (never their
-values). Usage and estimated cost from published list prices are
-tracked per session (`/cost`). OpenRouter, OpenAI and any
-OpenAI-compatible endpoint (including local servers) also work:
-`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, or `OPENAI_BASE_URL`, with
-`DOKIME_MODEL` to override the model name. No config file is required
-to start; without a model, dokime offers demo mode and prints setup.
+```bash
+dokime --provider claude-code --model sonnet
+dokime --provider claude-code --model opus    # strongest
+dokime --provider claude-code --model haiku   # cheaper/faster
+```
 
+If `claude` is missing or not signed in, dokime prints guided setup
+(install, run `claude`, sign in yourself) and offers fallbacks.
+Permission mapping: dokime `ask` becomes Claude Code `acceptEdits`
+with a narrow tool allowlist (Gate 1 already approved the contract),
+`auto` becomes Claude Code `auto`. Gate 2 is always a human decision
+in dokime, never delegated.
+
+**Anthropic API** (pay-as-you-go, separate from a subscription):
+
+```bash
+export ANTHROPIC_API_KEY=<redacted>
+dokime --provider anthropic --model claude-sonnet-4-5
+```
+
+**OpenRouter / OpenAI-compatible / local:** `/connect openrouter`
+with `OPENROUTER_API_KEY`, or `/connect openai` with
+`OPENAI_API_KEY` or `OPENAI_BASE_URL` (local servers included).
+Invalid provider/model combinations are rejected with the valid
+choices listed, on the CLI and in `/model`. Usage and cost are
+tracked per session (`/cost`); for the Claude Code provider the
+reported `total_cost_usd` and session id land in the proof bundle.
+No config file is required to start; without a provider, dokime
+offers demo mode and prints setup.
 
 ## Why this exists
 
@@ -180,7 +209,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (121 tests):
+# Run this project's own test suite (132 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -328,7 +357,7 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 121/121 tests, and this repo passes its own
+rerun. Current state: 121/132 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
 
 ### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
@@ -422,7 +451,7 @@ workflow/    dokime terminal UI (inspect, sessions, slash commands),
              jailed file tools, shell jail, hybrid, hybrid-v2
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (121)
+tests/       unit tests (132)
 ```
 
 ## Contributing

@@ -1,4 +1,4 @@
-"""Slash commands for dokime, Claude-Code style. Mixin for DokimeSession."""
+"""Slash commands + builder dispatch for dokime. Mixin for DokimeSession."""
 import json
 import platform
 import shutil
@@ -7,7 +7,10 @@ import sys
 
 from . import gates, ledger as ledger_mod
 from .inspect import format_inspection, inspect_workspace, scaffold
-from .providers import MODEL_CHOICES, claude_code_cli
+from .providers import (DEFAULT_MODELS, PROVIDER_MODELS, PROVIDERS,
+                        claude_code_cli, normalise_provider,
+                        provider_status, save_config,
+                        validate_provider_model)
 from .sessions import compact_history
 
 SLASH_COMMANDS = {
@@ -27,7 +30,8 @@ SLASH_COMMANDS = {
     "/init": "scaffold .workflow/ contracts",
     "/proof": "show the latest proof bundle summary",
     "/ledger": "show the refusal ledger",
-    "/model [name]": "model setup, picker and status",
+    "/connect [provider]": "connect a provider (claude-code, anthropic, openrouter, openai)",
+    "/model [name]": "models within the connected provider",
     "/config": "show / set tier, permissions, plan, stream",
     "/doctor": "environment health check",
     "/cost": "calls and cost this session",
@@ -183,25 +187,92 @@ class CommandsMixin:
         if promote:
             self.say("Promote to deterministic gate: " + ", ".join(promote))
 
+    def _save_choice(self):
+        self.session["provider"] = self.provider
+        self.session["model"] = self.model_name
+        self.persist()
+        try:
+            save_config(self.environ, self.provider, self.model_name)
+        except OSError as exc:
+            self.say(self.style.dim(f"(config not saved: {exc})"))
+
+    def cmd_connect(self, arg):
+        status = provider_status(self.environ)
+        if not arg or arg == "list":
+            self.say("providers (/connect <provider>):")
+            for name, label in PROVIDERS.items():
+                mark = "*" if name == self.provider else " "
+                state = "ready" if status[name] else "setup needed"
+                self.say(f" {mark} {name:<12} {label} [{state}]")
+            self.say("Then /model picks a model within the provider.")
+            return
+        provider = normalise_provider(arg)
+        if provider not in PROVIDERS:
+            self.say(f"unknown provider {arg!r}. Choose: "
+                     + ", ".join(PROVIDERS))
+            return
+        if not status[provider]:
+            hints = {
+                "claude-code": (
+                    "Claude Code CLI not found. Install it from "
+                    "https://code.claude.com/docs, run `claude` once "
+                    "and sign in with your Pro/Max account yourself "
+                    "(dokime never sees that login), then "
+                    "/connect claude-code again."),
+                "anthropic": (
+                    "No ANTHROPIC_API_KEY in the environment. Get a "
+                    "key from console.anthropic.com, export "
+                    "ANTHROPIC_API_KEY in your shell, restart dokime, "
+                    "then /connect anthropic. Keys are never stored "
+                    "or printed by dokime."),
+                "openrouter": (
+                    "No OPENROUTER_API_KEY in the environment. Export "
+                    "it in your shell, restart dokime, then "
+                    "/connect openrouter."),
+                "openai": (
+                    "No OPENAI_API_KEY or OPENAI_BASE_URL in the "
+                    "environment. Export one (BASE_URL for local "
+                    "servers, e.g. http://localhost:11434/v1), "
+                    "restart dokime, then /connect openai."),
+            }
+            self.say(hints[provider])
+            return
+        self.provider = provider
+        if validate_provider_model(provider, self.model_name):
+            self.model_name = DEFAULT_MODELS[provider]
+        self._model = None
+        self._save_choice()
+        _model, label, _hint = self.model()
+        self.say(f"connected: {label}")
+        self.say("models here: " + ", ".join(PROVIDER_MODELS[provider])
+                 + "  (/model <name> to switch)")
+
     def cmd_model(self, arg):
         if arg and arg != "list":
+            if not self.provider:
+                self.say("No provider connected yet. /connect first "
+                         "(claude-code, anthropic, openrouter, "
+                         "openai), then /model <name>.")
+                return
+            error = validate_provider_model(self.provider, arg)
+            if error:
+                self.say(error)
+                return
             self.model_name = arg
             self._model = None
+            self._save_choice()
         _model, label, hint = self.model()
+        self.say(f"provider: {self.provider or '(none; /connect)'}")
         self.say(f"model: {label}")
-        for var in ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY",
-                    "OPENAI_API_KEY"):
-            self.say(f"  {var}: "
-                     f"{'set (not shown)' if self.environ.get(var) else 'not set'}")
-        cli = claude_code_cli()
-        if cli:
-            self.say(f"  Claude Code CLI detected at {cli}. You can use "
-                     "it alongside dokime; dokime does not read its "
-                     "stored credentials. For dokime itself, set "
-                     "ANTHROPIC_API_KEY (API key, not subscription).")
-        self.say("picker (/model <name>):")
-        for choice in MODEL_CHOICES:
-            self.say(f"  {choice}")
+        if self.provider in PROVIDER_MODELS:
+            self.say(f"models in {self.provider} (/model <name>):")
+            for choice in PROVIDER_MODELS[self.provider]:
+                mark = "*" if choice == self.model_name else " "
+                self.say(f" {mark} {choice}")
+        else:
+            self.say("Connect a provider first: /connect claude-code "
+                     "(Pro/Max), /connect anthropic, "
+                     "/connect openrouter, /connect openai.")
         if hint:
             self.say(hint)
 
@@ -224,6 +295,7 @@ class CommandsMixin:
             self.persist()
         self.say(json.dumps({
             "tier": self.tier, "model": self.model_name or "(env/default)",
+            "provider": self.provider or self.session.get("provider"),
             "permissions": self.session.get("permissions", "ask"),
             "plan_mode": bool(self.session.get("plan_mode")),
             "stream": self.stream, "demo": self.demo,
@@ -237,8 +309,12 @@ class CommandsMixin:
             ("git", shutil.which("git") or "not found (diff uses file lists)"),
             ("bubblewrap jail", shutil.which("bwrap")
              or "not found (hybrid builder needs it)"),
+            ("provider", f"{self.provider or '(none)'} "
+             f"[{', '.join(f'{k}=' + ('ready' if v else 'setup') for k, v in provider_status(self.environ).items())}]"),
             ("model", label),
-            ("claude code cli", claude_code_cli() or "not installed (optional)"),
+            ("claude code cli", (claude_code_cli(self.environ)
+                                 or "not installed") +
+             " (/connect claude-code = Pro/Max provider)"),
             ("sessions", f"{len(self.store.list())} saved in "
                          f"{self.store.dir}"),
         ]
@@ -250,6 +326,74 @@ class CommandsMixin:
             self.say(f"  {'gates':<16} "
                      f"{'PASS' if gates_info['passed'] else 'BLOCKED'} "
                      f"({gates_info['blocking']} blocking, tier={self.tier})")
+
+    def _build(self, task, contract):
+        if self.builder_fn is not None:
+            return self.builder_fn(task, contract, self)
+        model, label, hint = self.model()
+        if model is None:
+            self.say(hint)
+            if self.provider:
+                return None  # guided setup above; /connect to switch
+            if not self.ask_yes("Run this task in demo mode instead?",
+                                default=False):
+                return None
+            self.demo, self._model = True, None
+            model, label, _ = self.model()
+        if getattr(model, "is_claude_code_builder", False):
+            return self._build_claude_code(task, contract, label)
+        self.say(self.style.dim(f"building with {label} "
+                                "(jailed shell loop, gates after)..."))
+        from .hybrid import HybridConfig, HybridRunner
+        runner = HybridRunner(self.root, model,
+                              HybridConfig(tier=self.tier),
+                              contracts={"task-contract.md": contract})
+        result = runner.run(task)
+        self.session["calls"] = self.calls + result.get("model_calls", 0)
+        self.session["cost_usd"] = round(
+            self.cost_usd + result.get("cost_usd", 0.0), 6)
+        return result
+
+    def _build_claude_code(self, task, contract, label):
+        from .claude_code import ClaudeCodeBuilder, ClaudeCodeError
+        self.say(self.style.dim(
+            f"building with {label}: your claude binary builds, "
+            "dokime gates/tests/proof after..."))
+        try:
+            timeout = float(self.environ.get(
+                "DOKIME_CLAUDE_TIMEOUT_S", "900"))
+        except ValueError:
+            timeout = 900.0
+        builder = ClaudeCodeBuilder(
+            self.root, environ=self.environ, tier=self.tier,
+            model=self.model_name or "sonnet",
+            permissions=self.session.get("permissions", "ask"),
+            timeout=timeout)
+        try:
+            result = builder.run(task, contract)
+        except ClaudeCodeError as exc:  # missing binary: guided setup
+            self.say(str(exc))
+            return None
+        self.session["calls"] = self.calls + result.get("model_calls", 0)
+        self.session["cost_usd"] = round(
+            self.cost_usd + result.get("cost_usd", 0.0), 6)
+        if result.get("claude_code_session_id"):
+            self.session["claude_code_session_id"] = \
+                result["claude_code_session_id"]
+        return result
+
+    def _diff_summary(self, result):
+        changed = result.get("changed_files") or []
+        self.say(f"changed files ({len(changed)}): "
+                 + (", ".join(changed[:12]) or "none"))
+        try:
+            r = subprocess.run(["git", "-C", str(self.root), "diff",
+                                "--stat"], capture_output=True, text=True,
+                               timeout=15)
+            if r.returncode == 0 and r.stdout.strip():
+                self.say(r.stdout.strip()[-800:])
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self.say(self.style.dim(f"(git diff unavailable: {exc})"))
 
     def cmd_cost(self, _arg):
         self.say(f"session {self.session['id']}: "
