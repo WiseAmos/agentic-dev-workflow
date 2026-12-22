@@ -15,6 +15,7 @@ Honest labels / limits:
 import json
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -39,6 +40,7 @@ class BudgetTracker:
     max_tokens bounded so overshoot stays cents, never dollars."""
 
     def __init__(self, cap_usd):
+        self._lock = threading.Lock()  # parallel bench workers share it
         self.cap_usd = float(cap_usd)
         self.spent_usd = 0.0
         self.calls = 0
@@ -46,13 +48,18 @@ class BudgetTracker:
         self.completion_tokens = 0
 
     def check(self):
-        if self.spent_usd >= self.cap_usd:
+        with self._lock:
+            spent = self.spent_usd
+        if spent >= self.cap_usd:
             raise ModelError(
-                f"budget cap reached: spent ${self.spent_usd:.4f} "
+                f"budget cap reached: spent ${spent:.4f} "
                 f"of ${self.cap_usd:.2f} cap; stopping before next call")
 
     def record(self, usage, pricing=None):
-        usage = usage or {}
+        with self._lock:
+            return self._record_locked(usage or {}, pricing)
+
+    def _record_locked(self, usage, pricing):
         self.calls += 1
         pin = int(usage.get("prompt_tokens") or 0)
         pout = int(usage.get("completion_tokens") or 0)

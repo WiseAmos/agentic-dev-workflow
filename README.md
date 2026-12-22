@@ -131,10 +131,24 @@ Human minutes simulated (estimate 8 per task, 0 real).
 | ours, no reviewers | 15/20 | 255/260 | 46 | $0.089 | 17.0 | 1 | 2 |
 | Aider 0.86.2 (external) | 15/20 | 255/260 | 59 | $0.036 | 10.1 | 16 | 25 |
 | mini-swe-agent 3.1.0 (external) | 18/20 | 258/260 | 378 steps (~455 API) | ~$0.17 | 173.4 | 130 | 17 |
+| hybrid shell loop + gates | 17/20 | 257/260 | 171 | $0.098 | 13.0 | 2 | 6 |
 
 Fresh held-out set (4 tasks, untouched before the run, small-n):
 floor 43/44 hidden, 3/4 complete, 4 calls; ours 44/44, 4/4, 15 calls;
 ours with no reviewers 43/44, 3/4, 10 calls.
+
+Hybrid iteration: we borrowed mini-swe-agent's jailed shell loop
+(bubblewrap, workspace-only writes, no network, 12 builder steps plus
+bounded gate-repair) inside our contracts and gates. On the dev set it
+reached 17/20 and 257/260 with single-digit defects, far below mini's
+calls, wall time and defect counts. On a fresh held-out set (8 tasks,
+103 hidden tests, untouched) it tied ours with no reviewers exactly:
+both 6/8 complete, 98/103 hidden, identical misses, hybrid at 77 calls
+vs 23, defects 0/1 vs 2/2. Aider on the same held-out set: 4/8,
+94/103, 24 calls, $0.014, defects 1/4. So the dev completion gain did
+not replicate. The shell loop buys defect discipline and dev-set
+completion, not held-out completion, and it costs about 3x the calls.
+Total project spend so far: $1.15.
 
 Reading it plainly:
 
@@ -160,7 +174,7 @@ wrote pytest-style tests and pytest was not installed, so nothing
 executed; a checkpoint rule that restored a round scoring 0/12 on hidden
 security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries.
-Each fix was general, regression-tested, and rerun. Tests: 75/75.
+Each fix was general, regression-tested, and rerun. Tests: 93/93.
 
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets, so the
