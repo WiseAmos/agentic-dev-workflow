@@ -20,6 +20,94 @@ gate-blocking defects** (1 vs 16) and 12x fewer DSA defects (2 vs 25).
 That is the trade this project makes, on purpose: defect quality per
 dollar, with receipts.
 
+## Quickstart: dokime
+
+**Dokime** (Greek *dokime*: test, proof, trial) is the one-word front
+door, as easy to start as Claude Code. Install, type the name in any
+directory, describe a task. It inspects the workspace first: stack,
+git state, tests, contracts and a gate summary if files exist, or an
+offer to scaffold if the directory is empty.
+
+```bash
+pip install -e .     # from a clone of this repo; zero dependencies
+cd /path/to/your/repo
+dokime               # inspect, then prompt
+dokime "fix the login bug in @auth.py"   # task immediately
+dokime --continue    # resume the latest session
+dokime --resume      # resume by session id/name
+dokime --demo        # full flow, scripted model, no spend
+```
+
+A session looks like this (demo mode, real transcript):
+
+```text
+$ dokime
+dokime  (Greek: test, proof, trial)
+proof-carrying diffs: contracts, gates, proof. Builder never self-approves.
+
+/path/to/repo  (42 files)
+  stack: Python (30)  |  Python (pyproject)
+  git: branch main, 0 changed/untracked file(s)
+  tests: 8 test file(s), run with: python3 -m unittest discover -s tests
+  contracts: none yet (.workflow/ is created on your first task, or with /init)
+  gates (app): PASS, 0 blocking / 3 findings (30 files scanned)
+  session: 20261222-120000-chat-a1b2 (untitled), 0 history item(s), 0 call(s), $0.0000
+
+Describe a task (@file mentions work), /help for commands, /new for a fresh chat.
+dokime> add a health endpoint
+
+Gate 1: approve this contract before code?
+  ## Task
+  add a health endpoint
+  ...
+Approve as you? [Y/n] y
+checkpoint saved (42 files); /undo restores it.
+building with Claude claude-sonnet-4-5 via Anthropic API (jailed shell loop, gates after)...
+
+Gate 2: approve the proof?
+  stage: done  calls: 9  cost: $0.0412
+  gates: blocking=0 tier=app; tests: {"exit_code": 0, ...}
+changed files (2): app.py, tests/test_app.py
+  proof bundle: /path/to/repo/.workflow/proof/proof-bundle.md
+Approve as you? (builder cannot self-approve) [Y/n] y
+Gate 2 approved. Done. /diff, /undo, /new, or describe the next task.
+```
+
+Sessions persist in `.workflow/sessions/` with history, stage, calls
+and cost per session, so Ctrl-C is safe and `--continue` picks up
+where you left off. Slash commands: `/new`, `/sessions`, `/resume`,
+`/rename`, `/history`, `/compact`, `/status`, `/check`, `/diff`,
+`/undo` (pre-build checkpoint restore), `/plan` (contract only, no
+build), `/permissions ask|auto` (auto approves Gate 1 only, Gate 2
+always asks), `/init`, `/proof`, `/ledger`, `/model`, `/config`,
+`/doctor`, `/cost`, `/clear`, `/exit`. `@path` mentions include files
+as context. `--stream` streams model output where the adapter
+supports it.
+
+### Use it with Claude
+
+Dokime speaks the Anthropic Messages API, so a Claude account works
+through an API key from [console.anthropic.com](https://console.anthropic.com).
+A Claude Pro/Max subscription is not an API key, and dokime never
+reads Claude Code's stored credentials (if the Claude Code CLI is
+installed, `/doctor` detects it and you can use both side by side).
+
+```bash
+export ANTHROPIC_API_KEY=...        # stays in your shell, never logged
+dokime                              # defaults to claude-sonnet-4-5
+dokime --model claude-haiku-4-5     # cheaper/faster
+dokime --model claude-opus-4-5      # strongest
+```
+
+`/model` shows the picker and which keys are set (never their
+values). Usage and estimated cost from published list prices are
+tracked per session (`/cost`). OpenRouter, OpenAI and any
+OpenAI-compatible endpoint (including local servers) also work:
+`OPENROUTER_API_KEY`, `OPENAI_API_KEY`, or `OPENAI_BASE_URL`, with
+`DOKIME_MODEL` to override the model name. No config file is required
+to start; without a model, dokime offers demo mode and prints setup.
+
+
 ## Why this exists
 
 AI-written backend code fails in predictable ways. N+1 queries.
@@ -60,7 +148,7 @@ Backend quality is the main bar: how the code holds up in a real
 project that has to be maintained, scaled and secured. Frontend checks
 are secondary and per-project.
 
-## Quickstart
+## CLI reference
 
 Zero runtime dependencies. Python 3.10+ standard library only.
 Clone the repo and run from its root:
@@ -92,7 +180,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (106 tests):
+# Run this project's own test suite (121 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -240,7 +328,7 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 106/106 tests, and this repo passes its own
+rerun. Current state: 121/121 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
 
 ### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
@@ -327,13 +415,14 @@ held-out comparisons are planned.
 ## Layout
 
 ```
-workflow/    CLI and runner: init, check, proof, ledger, scale,
+workflow/    dokime terminal UI (inspect, sessions, slash commands),
+             CLI and runner: init, check, proof, ledger, scale,
              prompts, run/approve/reject/resume/status, gates,
-             model adapters, jailed file tools, shell jail, hybrid,
-             hybrid-v2 probes/tournament
+             model adapters (Claude, OpenRouter, OpenAI-compatible),
+             jailed file tools, shell jail, hybrid, hybrid-v2
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (106)
+tests/       unit tests (121)
 ```
 
 ## Contributing

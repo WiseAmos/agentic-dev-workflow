@@ -372,7 +372,18 @@ def _add_existing_subparsers(sub):
     p.set_defaults(func=cmd_prompts)
 
 
+KNOWN_COMMANDS = {"init", "check", "proof", "ledger", "scale", "prompts",
+                  "run", "approve", "reject", "resume", "status"}
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # No args, `dokime ...`, or a plain-language task: the easy front door.
+    if not argv or argv[0] == "dokime" or (
+            argv[0] not in KNOWN_COMMANDS
+            and argv[0] not in ("-h", "--help")):
+        from .tui import main as dokime_main
+        return dokime_main(argv[1:] if argv[:1] == ["dokime"] else argv)
     ap = argparse.ArgumentParser(prog="workflow",
                                  description="Backend-first agentic dev workflow pack")
     sub = ap.add_subparsers(dest="cmd", required=True)

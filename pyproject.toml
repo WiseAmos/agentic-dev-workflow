@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-dev-workflow"
+version = "0.2.0"
+description = "Dokime: proof-carrying-diff harness for backend code quality"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+dokime = "workflow.tui:main"
+
+[tool.setuptools]
+packages = ["workflow"]

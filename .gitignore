@@ -10,3 +10,6 @@ bench/suite-v3/
 bench/suite-v4/
 bench/suite-v5/
 bench/suite-v6/
+*.egg-info/
+build/
+dist/
