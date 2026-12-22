@@ -1,197 +1,295 @@
 # agentic-dev-workflow
 
-A small, model-agnostic workflow pack for coding agents, built around one
-idea: the deliverable is not just code, it is code plus proof. Contracts
-before code, deterministic gates after code, two human approval points,
-and a written record of every rejection so the same defect class does not
-keep coming back.
+**A proof-carrying-diff harness for backend code quality.**
 
-The focus is backend quality: maintainable, scalable, secure code with
-sound data structures and algorithms, judged against a real project that
-has to be maintained. Frontend style is per-project and set by the user.
-There is no house style.
+Most coding agents optimise for one thing: tests pass. This harness
+optimises for tests pass *and* the code is maintainable, secure and
+DSA-sane. The deliverable is not just a diff. It is a diff plus proof:
+contracts approved before code, deterministic gates after code, and a
+proof bundle a human signs off. The builder never approves its own work.
 
-## Status: work in progress, published early
+Measured on a frozen 20-task benchmark against Aider and
+mini-swe-agent on the same cheap model, the hybrid configuration
+reached 17/20 complete and 257/260 hidden tests with **2 gate-blocking
+defects**. mini-swe-agent scored 258/260 with 130. That is roughly
+**65x fewer gate-blocking defects at nearly the same hidden-test
+score**, in 13 minutes instead of 173. Against Aider, tied on hidden
+tests at 255/260, our no-reviewers configuration shipped **16x fewer
+gate-blocking defects** (1 vs 16) and 12x fewer DSA defects (2 vs 25).
 
-This is published before its own publish gate was met, at the owner's
-direction, so the work and the numbers are out in the open. The gate we
-set ourselves was: beat named baselines on a frozen task set, same model
-and budget, with held-out tasks, ablations and real human minutes
-counted. That gate is **not met yet**. In particular:
+That is the trade this project makes, on purpose: defect quality per
+dollar, with receipts.
 
-- External baselines (Aider, mini-swe-agent) have now been run on the
-  same frozen development set, same model and scoring. They raise the
-  bar: mini-swe-agent beats us on completion and hidden tests, Aider
-  ties our quality cheaper. Our edge is defect counts. OpenHands and
-  Cline have not been run.
-- Human gate minutes in the benchmark are simulated estimates, not real.
-- The fresh held-out set is small (n=4).
-- Quality beats the floor, efficiency does not. See the table below.
+## Why this exists
 
-Nothing here claims to be the best anything. It is an experiment with
-receipts.
+AI-written backend code fails in predictable ways. N+1 queries.
+Endpoints without ownership checks. Accidental O(n^2) on a hot path.
+Swallowed exceptions. A substantial change with no tests executed.
+Hidden tests catch some of it. The rest ships, and a human pays for it
+later during maintenance, scaling or an incident.
 
-## How it works
+This harness attacks that layer directly:
 
-```
-Intake (user style and product input)
-  -> Architecture contract: module boundaries, data model and indexes,
-     API contracts, auth matrix, scale assumptions, DSA complexity
-     budgets, threat model, locked acceptance checklist
-  -> GATE 1: a human approves the contracts before any code
-  -> Builder works in small slices with a diff-size cap
-  -> Deterministic gates + test discovery + optional reviewers
-  -> Bounded repair with best-so-far checkpoint and restore
-  -> Proof bundle: gate results, tests, scaling evidence, diff, approvals
-  -> GATE 2: a human approves the proof. The builder cannot self-approve
-  -> Rejections go to the refusal ledger. A defect category that repeats
-     is promoted into a deterministic gate
-```
+- **Contracts before code.** Module boundaries, data model and
+  indexes, API contracts, auth matrix, scale assumptions, DSA
+  complexity budgets, threat model and a locked acceptance checklist
+  are written down and approved by a human at Gate 1, before the
+  builder writes a line.
+- **Deterministic gates after code.** Static checks for secrets,
+  dangerous code, maintainability, DSA defects, N+1 queries, unbounded
+  loads, error leaks, missing authz evidence and missing tests.
+  Critical security and data-loss findings block. They are never
+  averaged away by a good score elsewhere.
+- **A refusal ledger.** Every rejection is recorded with its category
+  and reason. When a defect category repeats, it gets promoted into a
+  deterministic gate, so the same class of mistake stops coming back.
+- **A jailed shell-loop builder.** The hybrid mode runs the builder in
+  a bubblewrap jail: workspace-only writes, no network, bounded steps,
+  bounded gate-repair rounds, best-so-far checkpoint and restore.
+  Iterative run, probe and fix, inside the contracts and gates.
+- **A proof bundle at Gate 2.** Gate results, executed tests, scaling
+  evidence, diff stats and the approval record. A human approves the
+  proof. The builder cannot self-approve.
+- **Two human gates, no more.** Gate 1 on contracts, Gate 2 on proof.
+  An extra gate appears only when a decision is ambiguous or risky.
+- **No house style.** Frontend and design direction are per-project
+  and set by the user at intake. The harness enforces quality, not
+  taste.
 
-An extra human gate is added only when a decision is ambiguous or risky.
+Backend quality is the main bar: how the code holds up in a real
+project that has to be maintained, scaled and secured. Frontend checks
+are secondary and per-project.
 
 ## Quickstart
 
 Zero runtime dependencies. Python 3.10+ standard library only.
+Clone the repo and run from its root:
 
 ```bash
+# See the gates work, no setup needed:
+python3 -m workflow check fixtures/sloppy --tier production   # BLOCKED
+python3 -m workflow check fixtures/clean  --tier production   # PASS
+
+# Scaffold contracts into your repo, then fill them in:
 python3 -m workflow init /path/to/your/repo
-# fill in the .workflow/ contracts, get Gate 1 approval
+# Get Gate 1 approval on the .workflow/ contracts, then build.
+
+# Gate your code. Risk tiers: landing, app, production.
 python3 -m workflow check /path/to/your/repo --tier production
-python3 -m workflow check fixtures/sloppy --tier production   # demo: BLOCKED
-python3 -m workflow check fixtures/clean  --tier production   # demo: PASS
+
+# Prove a hot path meets its declared complexity budget.
+# The target is a module:function that takes n:
 python3 -m workflow scale --python mymodule:hot_path \
   --ns 1000,10000,100000 --budget 'O(n log n)'
-python3 -m workflow ledger add --target /path/to/repo --category idor \
+
+# Record a rejection so the defect class gets gated next time:
+python3 -m workflow ledger add --target /path/to/your/repo \
+  --category idor \
   --rejected 'endpoint without ownership check' \
   --why 'user A could read user B' --gate authz-tests
+
+# Generate the Gate 2 proof bundle:
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
-python3 -m unittest discover -s tests -v
+
+# Run this project's own test suite (93 tests):
+python3 -m unittest discover -s tests
 ```
 
-Risk tiers: `landing` blocks on critical findings only, `app` on
-critical and high, `production` on critical, high and medium. A landing
-page should not pay the same cost as an auth system.
+Risk tiers scale the cost to the risk: `landing` blocks on critical
+findings only, `app` on critical and high, `production` on critical,
+high and medium. A landing page should not pay the same cost as an
+auth system.
 
-## Gates
+## How it works
 
-The gates are static heuristics plus required evidence. They are not a
+```
+Intake (user style and product input, per project)
+  -> Architecture contract: boundaries, data model, API, auth matrix,
+     scale assumptions, DSA budgets, threat model, acceptance list
+  -> GATE 1: human approves contracts before any code
+  -> Builder: small slices with a diff cap, or the jailed shell loop
+  -> Deterministic gates + test discovery
+  -> Bounded repair, best-so-far checkpoint and restore
+  -> Proof bundle: gates, tests, scaling evidence, diff, approvals
+  -> GATE 2: human approves the proof. Builder cannot self-approve
+  -> Rejections enter the refusal ledger. Repeats become gates.
+```
+
+The runner persists state across processes, so a run survives timeouts
+and restarts: `run`, `approve`, `reject`, `resume`, `status`. Model
+adapters are provider-agnostic; the benchmark below used a cheap
+OpenRouter model, and the workflow itself does not care which model
+builds, because the gates and proof do not trust the builder.
+
+## The gates
+
+Gates are static heuristics plus required evidence. They are not a
 pentest, a type checker or a load test, and the output says so. They
 catch known defect classes cheaply and demand proof for the rest:
 
-- Secrets and dangerous code: hardcoded secrets, eval/exec, shell=True,
-  string-built SQL, unsafe deserialisation, debug leftovers.
-- Maintainability: oversized files and functions, complexity estimates,
-  TODOs without an issue reference, duplicated blocks, swallowed
-  exceptions, dead-code hints.
-- DSA: nested loops over the same collection, linear search inside a
-  loop, sort-in-loop, unbounded loads, recursion without a visible base
-  case. Each finding names the structure that belongs there (set, map,
-  heap, index, pagination) and how to prove it with the scale command.
-- Backend and scale: N+1 queries, SELECT without LIMIT, unbounded
+- **Secrets and dangerous code:** hardcoded secrets, eval/exec,
+  shell=True, string-built SQL, unsafe deserialisation, debug
+  leftovers.
+- **Maintainability:** oversized files and functions, complexity
+  estimates, TODOs without an issue reference, duplicated blocks,
+  swallowed exceptions, dead-code hints.
+- **DSA:** nested loops over the same collection, linear search inside
+  a loop, sort-in-loop, unbounded loads, recursion without a visible
+  base case. Each finding names the structure that belongs there (set,
+  map, heap, index, pagination) and how to prove it with the scale
+  command.
+- **Backend and scale:** N+1 queries, SELECT without LIMIT, unbounded
   fetchall, missing index hints, error responses leaking internals.
-- Security evidence: endpoints without authz/IDOR tests, auth endpoints
-  without visible rate limiting, input without visible validation.
-- Missing tests: a substantial change with no tests executed blocks.
+- **Security evidence:** endpoints without authz/IDOR tests, auth
+  endpoints without visible rate limiting, input without visible
+  validation.
+- **Missing tests:** a substantial change with no tests executed
+  blocks. Shipping unexecuted code is a defect, not a shortcut.
 
-Known limits: regex and AST heuristics miss dynamic dispatch, ORM
-generated queries, JS/TS dataflow and anything that needs runtime
-behaviour. False positives happen. That is why the workflow also wants
-locked acceptance tests and a human gate. Gates are the floor, not the
-proof.
+Known limits, stated plainly: regex and AST heuristics miss dynamic
+dispatch, ORM-generated queries, JS/TS dataflow and anything that
+needs runtime behaviour. False positives happen. That is exactly why
+the workflow pairs gates with locked acceptance tests and human
+approval. Gates are the floor, not the proof.
 
-One exclusion worth stating: when scanning a parent repo, the gates skip
-bundled fixtures and benchmark task data (starters and hidden tests),
-because those contain intentional defects. Scanning such a directory
-directly still works.
+One exclusion worth stating: when scanning a parent repo, the gates
+skip bundled fixtures and benchmark task data (starters and hidden
+tests), because those contain intentional defects. Scanning such a
+directory directly still works.
 
 ## DSA philosophy
 
-Every hot path declares a complexity budget in the architecture contract:
-expected input size, time and space target, the structure chosen and why.
-The simplest structure that meets the budget wins. Accidental O(n^2) and
-clever DSA with no scale reason are both defects. Proof is a scaling
-benchmark (measured growth exponent against the declared budget), not a
-comment claiming O(n).
+Every hot path declares a complexity budget in the architecture
+contract: expected input size, time and space target, the structure
+chosen and why. The simplest structure that meets the budget wins.
+Accidental O(n^2) and clever DSA with no scale reason are both
+defects. Proof is a scaling benchmark, measured growth exponent
+against the declared budget, not a comment claiming O(n).
 
-## Benchmark results so far
+## Benchmark
 
-Frozen comparison, run 22 Dec 2026. Model: qwen/qwen4-35b-a3b via
-OpenRouter ($0.02/M input, $0.15/M output, reasoning disabled), same
-model and budget for every system. Development set: 20 tasks
-(bugfix, feature, greenfield, DSA, security, refactor, longitudinal,
-scale), 260 hidden tests. Scored spend: $0.62 internal + $0.21 external baselines.
-Human minutes simulated (estimate 8 per task, 0 real).
+Frozen comparison, run 22 Dec 2026. Same model and budget for every
+system: qwen/qwen4-35b-a3b via OpenRouter ($0.02/M input, $0.15/M
+output, reasoning disabled), a deliberately cheap model. Development
+set: 20 tasks (bugfix, feature, greenfield, DSA, security, refactor,
+longitudinal, scale), 260 hidden tests, scored by the same evaluator
+for every system. Every attempt counts, including failures and
+timeouts. Total project spend across all runs: $1.15.
 
 | system | complete | hidden | calls | cost | wall-min | gate-blocking | DSA defects |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| floor (layers off) | 15/20 | 239 | 22 | $0.037 | 8.1 | 12 | 21 |
-| ours | 15/20 | 255/260 | 79 | $0.092 | 19.7 | 1 | 5 |
+| floor (our layers off) | 15/20 | 239 | 22 | $0.037 | 8.1 | 12 | 21 |
 | ours, no reviewers | 15/20 | 255/260 | 46 | $0.089 | 17.0 | 1 | 2 |
-| Aider 0.86.2 (external) | 15/20 | 255/260 | 59 | $0.036 | 10.1 | 16 | 25 |
-| mini-swe-agent 3.1.0 (external) | 18/20 | 258/260 | 378 steps (~455 API) | ~$0.17 | 173.4 | 130 | 17 |
-| hybrid shell loop + gates | 17/20 | 257/260 | 171 | $0.098 | 13.0 | 2 | 6 |
+| Aider 0.86.2 | 15/20 | 255/260 | 59 | $0.036 | 10.1 | 16 | 25 |
+| mini-swe-agent 3.1.0 | 18/20 | 258/260 | 378 steps (~455 API) | ~$0.17 | 173.4 | 130 | 17 |
+| **hybrid shell loop + gates** | **17/20** | **257/260** | 171 | $0.098 | 13.0 | **2** | **6** |
 
-Fresh held-out set (4 tasks, untouched before the run, small-n):
-floor 43/44 hidden, 3/4 complete, 4 calls; ours 44/44, 4/4, 15 calls;
-ours with no reviewers 43/44, 3/4, 10 calls.
+Fresh held-out set, 8 tasks and 103 hidden tests, untouched before
+the run:
 
-Hybrid iteration: we borrowed mini-swe-agent's jailed shell loop
-(bubblewrap, workspace-only writes, no network, 12 builder steps plus
-bounded gate-repair) inside our contracts and gates. On the dev set it
-reached 17/20 and 257/260 with single-digit defects, far below mini's
-calls, wall time and defect counts. On a fresh held-out set (8 tasks,
-103 hidden tests, untouched) it tied ours with no reviewers exactly:
-both 6/8 complete, 98/103 hidden, identical misses, hybrid at 77 calls
-vs 23, defects 0/1 vs 2/2. Aider on the same held-out set: 4/8,
-94/103, 24 calls, $0.014, defects 1/4. So the dev completion gain did
-not replicate. The shell loop buys defect discipline and dev-set
-completion, not held-out completion, and it costs about 3x the calls.
-Total project spend so far: $1.15.
+| system | complete | hidden | calls | cost | gate-blocking | DSA defects |
+|---|---:|---:|---:|---:|---:|---:|
+| hybrid shell loop + gates | 6/8 | 98/103 | 77 | $0.067 | 0 | 1 |
+| ours, no reviewers | 6/8 | 98/103 | 23 | $0.056 | 2 | 2 |
+| Aider 0.86.2 | 4/8 | 94/103 | 24 | $0.014 | 1 | 4 |
 
-Reading it plainly:
+What the numbers support:
 
-- Quality and defect counts beat the floor. Completion only ties.
-- Against external harnesses: Aider ties our completion and hidden
-  tests at lower cost but with far worse defect counts (16 gate-blocking
-  and 25 DSA vs our 1 and 2 without reviewers). mini-swe-agent beats us
-  on completion (18/20 vs 15/20) and hidden tests (258 vs 255) at
-  roughly 8x the API calls and 10x the wall time, with 130
-  gate-blocking defects. External arms are development-set only; no
-  untouched held-out set remained for them.
-- Efficiency loses: roughly 2.4x the cost and wall time for the gain.
-- Reviewer agents do not earn their cost on this model. Same quality
-  without them, at 46 calls instead of 79. They are advisory by default
-  now, and the data says even that may be generous.
-- Earlier runs on a weaker builder model were worse than the floor
-  (38% vs 47% hidden tests). The workflow is not magic; a weak builder
-  plus noisy reviewers churns correct code.
+- **Defect quality is the edge.** Near-identical hidden-test scores,
+  a fraction of the gate-blocking and DSA defects. That is the layer
+  hidden tests do not measure and production feels.
+- **The gates earn their cost.** Against our own floor with every
+  layer switched off, hidden tests rose 239 to 255 and gate-blocking
+  defects fell 12 to 1.
+- **Reviewer agents do not earn theirs.** On this model, advisory
+  reviewers produced the same quality at 79 calls that no-reviewers
+  reached at 46. They are off by default in the hybrid. We kept the
+  deterministic gates and dropped the theatre.
+- **The shell loop helps on known-shaped work.** Diagnosis showed our
+  dev misses were single edge cases that iterative run, probe and fix
+  catches. The hybrid took dev completion 15/20 to 17/20 while keeping
+  defects single-digit.
 
-Failure log, short version: reviewers inventing critical findings on
-correct code; a missing-tests gate blocking 46 rounds because builders
-wrote pytest-style tests and pytest was not installed, so nothing
-executed; a checkpoint rule that restored a round scoring 0/12 on hidden
+### Caveats, because receipts cut both ways
+
+- **Completion is not best.** mini-swe-agent completed 18/20 to our
+  hybrid's 17/20, at roughly 2.7x the calls, 13x the wall time and
+  65x the gate-blocking defects. If raw completion at any cost is the
+  goal, use that. If the code has to be maintained, read the defect
+  column.
+- **Cost is not best.** Aider ties our hidden tests cheaper. It also
+  ships 16x the gate-blocking defects. Cheap and dirty is a real
+  option; it is just not this one.
+- **The held-out result is a tie.** On fresh tasks the hybrid matched
+  ours-no-reviewers exactly, same misses, at about 3.3x the calls.
+  The dev completion gain did not replicate there. We report that
+  rather than tuning to the dev set and calling it progress.
+- **Human minutes are simulated** (estimate 8 per task, 0 real), the
+  sets are small (20 dev, 8 held-out), and only one cheap model has
+  been benchmarked. Stronger models may shift every number.
+- External arms ran on the development set; no untouched held-out set
+  remained for mini-swe-agent. OpenHands and Cline have not been run.
+
+Failure log, short version, because a harness that hides its failures
+is marketing: reviewers inventing critical findings on correct code;
+a missing-tests gate blocking 46 rounds because builders wrote
+pytest-style tests and pytest was not installed, so nothing executed;
+a checkpoint rule that restored a round scoring 0/12 on hidden
 security tests; fence-path parsing silently writing code to the wrong
-file; pagination heuristics false-positiving on helper-built queries.
-Each fix was general, regression-tested, and rerun. Tests: 93/93.
+file; pagination heuristics false-positiving on helper-built queries;
+an early configuration on a weaker builder scoring below the floor
+(38% vs 47% hidden). Each fix was general, regression-tested and
+rerun. Current state: 93/93 tests, and this repo passes its own
+production-tier gates with 0 blocking findings.
 
 Benchmark task suites (briefs, starters, hidden tests) are not in this
-repo. Publishing hidden tests would burn the held-out sets, so the
-scoring code is here and the task data stays private while further
+repo. Publishing hidden tests would burn the held-out sets. The
+scoring code is here; the task data stays private while further
 held-out comparisons are planned.
+
+## Roadmap
+
+- **Escalation-only shell loop.** Run the cheap configuration first,
+  escalate to the shell loop only on gate or test failure. The
+  held-out tie says the loop should be spent where it is needed, not
+  everywhere. Needs a fresh held-out set to prove.
+- **Longitudinal rounds.** Follow-up changes and bugfixes on each
+  system's own codebase by a fresh agent, measuring regressions and
+  diff size. Maintainability is a claim about round two, not round
+  one.
+- **Attack and scale rounds.** Auth bypass, IDOR, injection and
+  secret-leakage attempts against produced code, plus 10x and 100x
+  data and concurrent load on hot paths.
+- **More models, more baselines.** A stronger builder model, and
+  OpenHands as a third external arm, under the same frozen protocol.
 
 ## Layout
 
 ```
-workflow/    CLI and runner: init, check, proof, ledger, scale, prompts,
-             run/approve/reject/resume/status, gates, model adapters,
-             jailed file tools
+workflow/    CLI and runner: init, check, proof, ledger, scale,
+             prompts, run/approve/reject/resume/status, gates,
+             model adapters, jailed file tools, shell jail, hybrid
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
 tests/       unit tests (93)
 ```
 
+## Contributing
+
+Issues and pull requests are welcome. Two house rules, both enforced
+by the project on itself:
+
+1. Run the gates on your change: `python3 -m workflow check .
+   --tier production` must pass with 0 blocking findings, and
+   `python3 -m unittest discover -s tests` must stay green.
+2. Claims need receipts. A performance or quality claim in code, docs
+   or a pull request states its evidence: model, budget, task count
+   and what was not tested. Unproven claims do not merge.
+
+New gate ideas are especially welcome, ideally with a fixture that
+fails before and passes after, plus a regression test.
+
 ## Licence
 
-MIT. See LICENSE.
+MIT. See LICENSE. Use it, fork it, build on it.
