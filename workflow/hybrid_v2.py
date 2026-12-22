@@ -368,6 +368,9 @@ class HybridV2Runner(TournamentMixin, HybridRunner):
         if self._score(gate_summary, tests, findings) < best_score:
             _restore(self.target, best_files)
             gate_summary, tests, findings = self._evaluate()
+            self.trace.append({"phase": "checkpoint",
+                               "kind": "restored_best"})
+            self._write_trace()
         return gate_summary, tests, findings, messages
 
     def _probe_repair(self, messages, gate_summary, tests, findings):

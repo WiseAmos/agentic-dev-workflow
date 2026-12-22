@@ -13,3 +13,4 @@ bench/suite-v6/
 *.egg-info/
 build/
 dist/
+bench/suite-v7/

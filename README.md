@@ -78,7 +78,8 @@ and cost per session, so Ctrl-C is safe and `--continue` picks up
 where you left off. Slash commands: `/new`, `/sessions`, `/resume`,
 `/rename`, `/history`, `/compact`, `/status`, `/check`, `/diff`,
 `/undo` (pre-build checkpoint restore), `/plan` (contract only, no
-build), `/permissions ask|auto` (auto approves Gate 1 only, Gate 2
+build), `/orchestration on|off` (v3 challengers, default off),
+`/permissions ask|auto` (auto approves Gate 1 only, Gate 2
 always asks), `/init`, `/proof`, `/ledger`, `/connect`, `/model`, `/config`,
 `/doctor`, `/cost`, `/clear`, `/exit`. `@path` mentions include files
 as context. `--stream` streams model output where the adapter
@@ -224,7 +225,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (139 tests):
+# Run this project's own test suite (156 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -307,7 +308,7 @@ output, reasoning disabled), a deliberately cheap model. Development
 set: 20 tasks (bugfix, feature, greenfield, DSA, security, refactor,
 longitudinal, scale), 260 hidden tests, scored by the same evaluator
 for every system. Every attempt counts, including failures and
-timeouts. Total project spend across all runs: $1.39 of a $2.00 cap.
+timeouts. Total project spend across all runs: $1.62 of a $2.00 cap.
 
 | system | complete | hidden | calls | cost | wall-min | gate-blocking | DSA defects |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -372,7 +373,7 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 132/132 tests, and this repo passes its own
+rerun. Current state: 156/156 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
 
 ### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
@@ -435,6 +436,63 @@ completed task of our configurations. Aider remains cheapest per
 hidden test and worst on defects. One set of 8 tasks is small;
 treat the ranking as evidence, not proof.
 
+### V3 orchestration: one writer, read-only challengers (benchmarked, did not win)
+
+Proper orchestration instead of a longer hardcoded filter list,
+built from the evidence that peer-agent debate and parallel writers
+lose while deterministic verification wins. All levers default OFF.
+Fresh held-out suite-v7 (8 tasks, 103 hidden, same model/scoring,
+freeze recorded before runs) verdict below: plain hybrid won, so
+plain hybrid remains the recommended configuration:
+
+- **Typed blackboard** (`.workflow/blackboard.jsonl`): append-only
+  contract/claim/finding/verdict/evidence/decision entries with
+  author, phase, parents and workspace snapshot hash. Retraction and
+  supersession are new entries, never mutation; filtered views blind
+  challengers to each other's claims.
+- **Fresh-context verifier** (1 model call): sees brief, contracts,
+  changed files and gate/test summary, never builder messages or
+  trace. A finding forces bounded repair (1 round x 4 steps,
+  best-so-far restore) only with a verbatim cited clause AND a
+  runnable `test_repro_*` reproduction that fails jailed; everything
+  else is Gate 2 advisory, and a passing repro refutes the claim.
+  Precision stats (claims/verified/advisory/refuted) are recorded.
+- **External tools**: ruff/mypy/semgrep/bandit/eslint/tsc orchestrated
+  host-side when installed and applicable, detect-and-skip recorded,
+  findings normalised to gate shape (high/critical block, rest
+  advisory). Semgrep needs a local config; network rules are never
+  fetched. Dormant on hosts with none installed, and says so.
+- **Mutation evidence**: stdlib AST mutants (compare/constant/bool/
+  operator/return-None, capped at 12) run against the shipped tests
+  jailed in temp copies; survivors are advisory Gate 2 evidence.
+- **Flags:** `--orchestration`, `--blackboard`, `--verifier`,
+  `--external-tools`, `--mutation` and `--no-*` variants on
+  `bench/run_hybrid.py` (arm names like `hybrid-orchestration`,
+  `hybrid-verifier`); `/orchestration on|off` in the TUI.
+
+| system | complete | hidden | calls | cost | $/completed | gate-blocking | DSA |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **plain hybrid** | **8/8** | **103/103** | 109 | $0.087 | $0.0109 | 1 | 1 |
+| orchestration (blackboard+verifier+external+mutation) | 7/8 | 102/103 | 97 | $0.069 | $0.0099 | 2 | 1 |
+| verifier only | 6/8 | 100/103 | 99 | $0.052 | $0.0086 | 0 | 1 |
+| Aider 0.86.2 | 5/8 | 86/103 | 24 | $0.013 | $0.0027 | 1 | 3 |
+
+**Orchestration did not earn default-on.** Plain hybrid completed
+everything on this set; orchestration and verifier-only completed
+less, though both were cheaper per completed task and verifier-only
+shipped zero gate-blocking defects. Diagnosis: verifier precision
+was low on this cheap model (orchestration arm 22 claims, 0 verified,
+16 refuted by passing reproductions, 6 advisory), so the
+evidence-only guard correctly prevented reviewer churn but also
+meant the verifier added almost no repair value; mutation ran
+96 mutants, 72 killed, 24 survived as advisory; external tools were
+dormant (0 of 6 installed on the bench host, recorded, not a silent
+pass); blackboard recorded 142 entries. Arms are separate builder
+runs, so builder variance is a confound on 8 tasks. Levers stay
+behind flags, off by default, for stronger models and hosts with
+real SAST/typecheck tools installed, where the evidence says they
+should matter more. That is a hypothesis, not a claim.
+
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets. The
 scoring code is here; the task data stays private while further
@@ -467,7 +525,7 @@ workflow/    dokime terminal UI (inspect, sessions, slash commands),
              jailed file tools, shell jail, hybrid, hybrid-v2
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (139)
+tests/       unit tests (156)
 ```
 
 ## Contributing

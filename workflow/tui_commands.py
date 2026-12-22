@@ -26,6 +26,7 @@ SLASH_COMMANDS = {
     "/diff": "show current diff summary",
     "/undo": "restore the pre-build checkpoint",
     "/plan": "toggle plan mode (contract only, no build)",
+    "/orchestration [on|off]": "v3 challengers: blackboard+verifier+tools+mutation (default off)",
     "/permissions [ask|auto]": "auto approves Gate 1 only, never Gate 2",
     "/init": "scaffold .workflow/ contracts",
     "/proof": "show the latest proof bundle summary",
@@ -150,6 +151,17 @@ class CommandsMixin:
         self.say("plan mode " + ("ON: tasks stop after the Gate 1 contract, "
                                  "no code is built."
                                  if self.session["plan_mode"] else "OFF."))
+
+    def cmd_orchestration(self, arg):
+        if arg in ("on", "off"):
+            self.session["orchestration"] = arg == "on"
+            self.persist()
+        state = "ON" if self.session.get("orchestration") else "OFF"
+        self.say(f"orchestration {state}: builder stays sole writer; "
+                 "verifier/external-tools/mutation challenge via "
+                 "the blackboard, repair only on verified evidence. "
+                 "Default off until held-out evidence earns it. "
+                 "Usage: /orchestration on|off")
 
     def cmd_permissions(self, arg):
         if arg in ("ask", "auto"):
@@ -372,9 +384,16 @@ class CommandsMixin:
         self.say(self.style.dim(f"building with {label} "
                                 "(jailed shell loop, gates after)..."))
         from .hybrid import HybridConfig, HybridRunner
-        runner = HybridRunner(self.root, model,
-                              HybridConfig(tier=self.tier),
-                              contracts={"task-contract.md": contract})
+        if self.session.get("orchestration"):
+            from .orchestration import OrchestratedRunner
+            runner = OrchestratedRunner(
+                self.root, model,
+                HybridConfig.orchestration(tier=self.tier),
+                contracts={"task-contract.md": contract})
+        else:
+            runner = HybridRunner(
+                self.root, model, HybridConfig(tier=self.tier),
+                contracts={"task-contract.md": contract})
         result = runner.run(task)
         self.session["calls"] = self.calls + result.get("model_calls", 0)
         self.session["cost_usd"] = round(

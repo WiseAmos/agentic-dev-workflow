@@ -64,11 +64,37 @@ class HybridConfig:
     tournament_deadline_s: float = 240
     tournament_min_remaining_usd: float = 0.005
     extra_prompt: str = ""  # tournament strategy addendum
+    # V3 orchestration levers (workflow/orchestration.py). Off by
+    # default: plain hybrid stays the default winner until a fresh
+    # held-out run earns a change. Each flag ablates independently.
+    use_blackboard: bool = False
+    use_verifier: bool = False
+    use_external_tools: bool = False
+    use_mutation: bool = False
+    verifier_max_findings: int = 8
+    verifier_file_chars: int = 24000
+    verifier_repair_rounds: int = 1
+    verifier_repair_steps: int = 4
+    external_timeout_s: float = 60
+    external_max_findings: int = 50
+    mutation_max_mutants: int = 12
+    mutation_timeout_s: float = 30
 
     @classmethod
     def v2(cls, **overrides):
         """Hybrid-v2 preset: probes + failure-only tournament."""
         cfg = cls(use_probes=True, use_tournament=True)
+        for key, value in overrides.items():
+            setattr(cfg, key, value)
+        return cfg
+
+    @classmethod
+    def orchestration(cls, **overrides):
+        """V3 preset: blackboard + evidence-only verifier +
+        external tools + mutation. Probes/tournament stay off
+        (v2 lost to plain hybrid); enable explicitly to ablate."""
+        cfg = cls(use_blackboard=True, use_verifier=True,
+                  use_external_tools=True, use_mutation=True)
         for key, value in overrides.items():
             setattr(cfg, key, value)
         return cfg

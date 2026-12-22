@@ -38,6 +38,7 @@ _BANNED = [
 ]
 _STDLIB_OK = {"unittest", "math", "decimal", "datetime", "collections",
               "itertools", "json", "re", "string", "fractions"}
+STDLIB_OK = _STDLIB_OK  # public alias for verifier repro checks
 _FENCE_RE = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.S)
 _CLAUSE_RE = re.compile(r"#\s*CLAUSE:\s*(.+?)\s*$")
 _CATEGORY_RE = re.compile(r"#\s*CATEGORY:\s*([a-z-]+)\s*$")
@@ -50,6 +51,14 @@ def _normalise(text):
 def _clause_cited(clause, source_norm):
     norm = _normalise(clause)
     return len(norm) >= MIN_CLAUSE_CHARS and norm in source_norm
+
+
+def clause_cited(clause, brief, contracts=None):
+    """Public clause check for the verifier: normalised verbatim
+    quote of >= MIN_CLAUSE_CHARS from brief/contracts."""
+    source = _normalise(
+        brief + "\n" + "\n".join((contracts or {}).values()))
+    return bool(clause) and _clause_cited(clause, source)
 
 
 def _imports_of(node):

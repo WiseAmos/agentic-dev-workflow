@@ -242,6 +242,7 @@ class DokimeSession(CommandsMixin):
                    "/ledger": self.cmd_ledger, "/model": self.cmd_model,
                    "/connect": self.cmd_connect,
                    "/config": self.cmd_config, "/doctor": self.cmd_doctor,
+                   "/orchestration": self.cmd_orchestration,
                    "/cost": self.cmd_cost}.get(name)
         if handler is None:
             self.say(f"unknown command {name}. /help lists commands; "
