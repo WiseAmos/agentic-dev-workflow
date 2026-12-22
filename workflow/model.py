@@ -29,6 +29,7 @@ DEFAULT_OR_HELPER = str(
     Path.home() / "workspace/custom-connectors/custom.openrouter/bin/or.py")
 # Verified 22 Dec 2026 via OpenRouter /v1/models: USD per token.
 OR_PRICING = {"qwen/qwen4-35b-a3b": (0.02e-6, 0.15e-6),
+              "anthropic/claude-haiku-5.5": (0.10e-6, 0.50e-6),
               "deepseek/deepseek-v4-flash-0731": (0.06e-6, 0.18e-6)}
 
 

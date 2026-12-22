@@ -15,11 +15,8 @@ bounded gate-repair rounds, best-so-far checkpoint/restore, and a
 proof bundle. Reviewers are off: run5/run8 showed cheap reviewers do
 not earn their cost as repair triggers or advisers on this model.
 
-Step budget: 12 builder steps (inspect is mostly free: starter
-contents are in the prompt; write impl, write tests+run, 3-4 fix
-cycles, edge probing, cleanup+final run, submit) plus up to 2 repair
-rounds of 6 steps each. Worst case 24 calls/task, expected ~8-12,
-vs mini median 19 / cap 30.
+Step budget: 12 builder steps plus up to 2 repair rounds of 6.
+Worst case 24 calls/task, expected ~8-12, vs mini median 19 / cap 30.
 """
 import hashlib
 import json

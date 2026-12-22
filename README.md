@@ -308,7 +308,7 @@ output, reasoning disabled), a deliberately cheap model. Development
 set: 20 tasks (bugfix, feature, greenfield, DSA, security, refactor,
 longitudinal, scale), 260 hidden tests, scored by the same evaluator
 for every system. Every attempt counts, including failures and
-timeouts. Total project spend across all runs: $1.62 of a $2.00 cap.
+timeouts. Total project spend across all runs: $1.76 of a $2.00 cap.
 
 | system | complete | hidden | calls | cost | wall-min | gate-blocking | DSA defects |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -530,6 +530,32 @@ fill `OUT/review.csv`, re-run with `--report-only`, and send back
 `OUT/REPORT.md`, `OUT/report.json` and `OUT/runs.json`. Until that
 report exists, Dokime's claim against Claude Code alone is a
 hypothesis, and this README will keep saying so.
+
+### Proxy: stronger builder, plain loop vs Dokime (not Claude Code)
+
+No Claude account access right now, so the Claude Code head-to-head
+above stays ready and unrun. As a labelled proxy, we ran a stronger
+builder than the cheap qwen model: anthropic/claude-haiku-5.5 via
+OpenRouter ($0.10/$0.50 per M, verified from the model list), fresh
+held-out set of 4 tasks / 62 hidden tests, same model, same
+24-step budget and scoring per arm, every attempt counted. This is
+an API model in our shell loop, **not Claude Code**, and says
+nothing about Claude Code itself.
+
+| arm | complete | hidden | calls | cost | wall-min | gate-blocking | DSA |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| plain shell loop (no contracts/gates/repair) | 4/4 | 62/62 | 19 | $0.038 | 3.2 | 1 | 4 |
+| Dokime hybrid (contracts+gates+repair) | 4/4 | 62/62 | 18 | $0.038 | 2.6 | **0** | **3** |
+| Dokime orchestration (challengers on) | 4/4 | 62/62 | 33 | $0.070 | 4.6 | 0 | 4 |
+
+Reading, plainly: the stronger builder left almost no headroom.
+Plain loop already passed every hidden test; Dokime matched it at
+the same cost with slightly fewer defects (0 gate-blocking vs 1,
+DSA 3 vs 4), which on 4 tasks is a hint, not proof. Orchestration
+verifier precision improved on the stronger model (9 claims, 3
+verified, 2 refuted, vs 0 verified on cheap qwen) but cost 1.9x
+the hybrid for no hidden-test gain, so it stays off by default.
+Total project spend after this run: $1.76 of the $2.00 cap.
 
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets. The

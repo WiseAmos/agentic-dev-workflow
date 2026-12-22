@@ -15,3 +15,4 @@ build/
 dist/
 bench/suite-v7/
 bench/suite-v8/
+bench/suite-v9/
