@@ -19,9 +19,11 @@ set ourselves was: beat named baselines on a frozen task set, same model
 and budget, with held-out tasks, ablations and real human minutes
 counted. That gate is **not met yet**. In particular:
 
-- There is **no comparison against external harnesses yet** (Aider,
-  OpenHands, Cline and similar). The only baseline so far is our own
-  single-agent floor with the workflow layers switched off.
+- External baselines (Aider, mini-swe-agent) have now been run on the
+  same frozen development set, same model and scoring. They raise the
+  bar: mini-swe-agent beats us on completion and hidden tests, Aider
+  ties our quality cheaper. Our edge is defect counts. OpenHands and
+  Cline have not been run.
 - Human gate minutes in the benchmark are simulated estimates, not real.
 - The fresh held-out set is small (n=4).
 - Quality beats the floor, efficiency does not. See the table below.
@@ -119,7 +121,7 @@ Frozen comparison, run 22 Dec 2026. Model: qwen/qwen4-35b-a3b via
 OpenRouter ($0.02/M input, $0.15/M output, reasoning disabled), same
 model and budget for every system. Development set: 20 tasks
 (bugfix, feature, greenfield, DSA, security, refactor, longitudinal,
-scale), 260 hidden tests. Scored spend for the whole comparison: $0.62.
+scale), 260 hidden tests. Scored spend: $0.62 internal + $0.21 external baselines.
 Human minutes simulated (estimate 8 per task, 0 real).
 
 | system | complete | hidden | calls | cost | wall-min | gate-blocking | DSA defects |
@@ -127,6 +129,8 @@ Human minutes simulated (estimate 8 per task, 0 real).
 | floor (layers off) | 15/20 | 239 | 22 | $0.037 | 8.1 | 12 | 21 |
 | ours | 15/20 | 255/260 | 79 | $0.092 | 19.7 | 1 | 5 |
 | ours, no reviewers | 15/20 | 255/260 | 46 | $0.089 | 17.0 | 1 | 2 |
+| Aider 0.86.2 (external) | 15/20 | 255/260 | 59 | $0.036 | 10.1 | 16 | 25 |
+| mini-swe-agent 3.1.0 (external) | 18/20 | 258/260 | 378 steps (~455 API) | ~$0.17 | 173.4 | 130 | 17 |
 
 Fresh held-out set (4 tasks, untouched before the run, small-n):
 floor 43/44 hidden, 3/4 complete, 4 calls; ours 44/44, 4/4, 15 calls;
@@ -135,6 +139,13 @@ ours with no reviewers 43/44, 3/4, 10 calls.
 Reading it plainly:
 
 - Quality and defect counts beat the floor. Completion only ties.
+- Against external harnesses: Aider ties our completion and hidden
+  tests at lower cost but with far worse defect counts (16 gate-blocking
+  and 25 DSA vs our 1 and 2 without reviewers). mini-swe-agent beats us
+  on completion (18/20 vs 15/20) and hidden tests (258 vs 255) at
+  roughly 8x the API calls and 10x the wall time, with 130
+  gate-blocking defects. External arms are development-set only; no
+  untouched held-out set remained for them.
 - Efficiency loses: roughly 2.4x the cost and wall time for the gain.
 - Reviewer agents do not earn their cost on this model. Same quality
   without them, at 46 calls instead of 79. They are advisory by default
@@ -153,8 +164,8 @@ Each fix was general, regression-tested, and rerun. Tests: 75/75.
 
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets, so the
-scoring code is here and the task data stays private until the external
-baseline comparison is done.
+scoring code is here and the task data stays private while further
+held-out comparisons are planned.
 
 ## Layout
 
