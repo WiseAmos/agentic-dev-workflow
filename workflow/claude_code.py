@@ -182,7 +182,8 @@ class ClaudeCodeBuilder:
 
     def __init__(self, root, environ=None, tier="app", model=None,
                  permissions="ask", timeout=900, max_turns=40,
-                 repair_rounds=2, runner=None):
+                 repair_rounds=2, runner=None, repair_max_turns=None,
+                 total_timeout=None):
         self.root = Path(root)
         self.environ = os.environ if environ is None else environ
         self.tier = tier
@@ -190,6 +191,9 @@ class ClaudeCodeBuilder:
         self.permissions = permissions
         self.timeout = timeout
         self.max_turns = max_turns
+        self.repair_max_turns = repair_max_turns
+        self.total_timeout = total_timeout
+        self._deadline = None
         self.repair_rounds = repair_rounds
         self._runner = runner or _run_process
         self.calls = 0
@@ -216,13 +220,23 @@ class ClaudeCodeBuilder:
         binary = find_claude(self.environ)
         if not binary:
             raise ClaudeCodeError(SETUP_HINT, "missing")
+        turns = self.max_turns
+        if phase != "builder" and self.repair_max_turns:
+            turns = self.repair_max_turns
         argv = build_command(binary, prompt, self.permissions,
-                             self.model, self.max_turns,
+                             self.model, turns,
                              resume_session=self.session_id)
+        timeout = self.timeout
+        if self._deadline is not None:
+            timeout = min(timeout, self._deadline - time.monotonic())
+            if timeout <= 0:
+                raise ClaudeCodeError(
+                    "Claude Code total time budget exhausted",
+                    "timeout")
         self.calls += 1
         start = time.monotonic()
         code, stdout, stderr = self._runner(
-            argv, self.root, self.environ, self.timeout)
+            argv, self.root, self.environ, timeout)
         parsed = parse_output(stdout, stderr, code)
         self.session_id = parsed["session_id"] or self.session_id
         self.cost_usd += parsed["cost_usd"]
@@ -293,7 +307,14 @@ class ClaudeCodeBuilder:
         return {"json": str(out / "proof-bundle.json"),
                 "md": str(out / "proof-bundle.md")}
 
+    def repair_with(self, prompt):
+        """One bounded repair invocation (orchestration verifier)."""
+        self._invoke(prompt, "verifier-repair")
+        return self._evaluate()
+
     def run(self, task, contract):
+        if self.total_timeout:
+            self._deadline = time.monotonic() + self.total_timeout
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / ".workflow").mkdir(exist_ok=True)
         initial = _snapshot(self.root)

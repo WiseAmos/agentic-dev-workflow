@@ -48,6 +48,8 @@ _ORCH_FLAGS = (("use_blackboard", "blackboard"),
 
 
 def system_name(config):
+    if not config.use_gates:
+        return "plain-shell-loop"
     """Arm name from flags, so arms are never conflated in records
     or on disk: hybrid / hybrid-v2 / hybrid-orchestration /
     hybrid-verifier / hybrid-blackboard-mutation / ..."""
@@ -96,6 +98,13 @@ def build_config(args, tier="app"):
     for attr, label in _ORCH_FLAGS:
         if getattr(args, "no_" + attr[4:]):
             setattr(config, attr, False)
+    if getattr(args, "plain_baseline", False):
+        # Same total step budget as hybrid (12 + 2x6), spent in one
+        # phase: no contracts, no gate paragraph, no repair loop.
+        config.use_gates = False
+        config.max_steps = args.max_steps + \
+            args.repair_rounds * args.repair_steps
+        config.repair_rounds = 0
     return config
 
 
@@ -133,7 +142,8 @@ def run_one(manifest_path, task, args, budget):
     else:
         runner_cls = HybridRunner
     runner = runner_cls(
-        target, model=model, config=config, contracts=CONTRACTS,
+        target, model=model, config=config,
+        contracts={} if not config.use_gates else CONTRACTS,
         **({"model_factory": factory} if v2 or orch else {}))
     t0 = time.monotonic()
     error = None
@@ -205,6 +215,9 @@ def _parser():
     ap.add_argument("--repair-rounds", type=int, default=2)
     ap.add_argument("--repair-steps", type=int, default=6)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--plain-baseline", action="store_true",
+                    help="plain single-agent shell loop: same total "
+                         "steps, no contracts/gates/repair")
     ap.add_argument("--hybrid-v2", action="store_true",
                     help="edge probes + failure-only tournament")
     ap.add_argument("--probes", action="store_true",

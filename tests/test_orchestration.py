@@ -359,6 +359,9 @@ class TestAblationAndPreset(unittest.TestCase):
             run_hybrid.system_name(HybridConfig(
                 use_blackboard=True, use_mutation=True)),
             "hybrid-blackboard-mutation")
+        self.assertEqual(
+            run_hybrid.system_name(HybridConfig(use_gates=False)),
+            "plain-shell-loop")
 
 
 if __name__ == "__main__":

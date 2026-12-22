@@ -225,7 +225,7 @@ python3 -m workflow ledger add --target /path/to/your/repo \
 python3 -m workflow proof /path/to/your/repo --tier production \
   --test-cmd 'python3 -m unittest discover -s tests' --builder agent-x
 
-# Run this project's own test suite (156 tests):
+# Run this project's own test suite (164 tests):
 python3 -m unittest discover -s tests
 ```
 
@@ -373,7 +373,7 @@ security tests; fence-path parsing silently writing code to the wrong
 file; pagination heuristics false-positiving on helper-built queries;
 an early configuration on a weaker builder scoring below the floor
 (38% vs 47% hidden). Each fix was general, regression-tested and
-rerun. Current state: 156/156 tests, and this repo passes its own
+rerun. Current state: 164/164 tests, and this repo passes its own
 production-tier gates with 0 blocking findings.
 
 ### Hybrid-v2: edge probes + tournament escalation (benchmarked, did not win)
@@ -493,6 +493,44 @@ behind flags, off by default, for stronger models and hosts with
 real SAST/typecheck tools installed, where the evidence says they
 should matter more. That is a hypothesis, not a claim.
 
+### Dokime vs Claude Code alone: not yet proven, benchmark ready
+
+The obvious question: is Dokime actually better than just using
+Claude Code, or is it an extra layer with no use? Honest answer:
+**not yet proven.** Every number above is a cheap model. No real
+Claude Code / Max run has been benchmarked head-to-head, and cheap
+models produce exactly the basic defects our gates catch, so the
+defect edge may shrink or vanish against Claude.
+
+So the comparison is pre-registered and ready to run, decision rule
+fixed before any result exists: Claude Code alone (brief only, print
+mode) vs Dokime+Claude (contract, gates/tests, bounded repair,
+proof), optionally Dokime+orchestration, same model alias, same
+fresh tasks, same 40-turn / 15-minute budget per task, hidden tests
+never visible to either arm, every attempt counted, blind human
+review minutes measured. "Better helper" requires a quality win
+(hidden tests, completion, defects, security) without unreasonable
+wall, reported-cost or human burden; missing human review means
+inconclusive, not a win.
+
+Run it on a machine where `claude` is installed and signed in (the
+runner never reads credentials and strips API keys from the child
+environment, so subscription sign-in is used):
+
+```bash
+python3 bench/run_claude_bench.py \
+    --manifest /path/to/suite-v8/manifest.json \
+    --out ~/claude-bench-out --model sonnet
+# interrupted? same command plus --resume
+# plan only, no Claude invocation, no writes: add --dry-run
+```
+
+Then blind-review the anonymised packets in `OUT/review-packets/`,
+fill `OUT/review.csv`, re-run with `--report-only`, and send back
+`OUT/REPORT.md`, `OUT/report.json` and `OUT/runs.json`. Until that
+report exists, Dokime's claim against Claude Code alone is a
+hypothesis, and this README will keep saying so.
+
 Benchmark task suites (briefs, starters, hidden tests) are not in this
 repo. Publishing hidden tests would burn the held-out sets. The
 scoring code is here; the task data stays private while further
@@ -525,7 +563,7 @@ workflow/    dokime terminal UI (inspect, sessions, slash commands),
              jailed file tools, shell jail, hybrid, hybrid-v2
 fixtures/    deliberately sloppy and clean backend fixtures
 bench/       benchmark scoring code and publish-gate logic
-tests/       unit tests (156)
+tests/       unit tests (164)
 ```
 
 ## Contributing

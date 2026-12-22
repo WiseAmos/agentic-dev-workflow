@@ -64,6 +64,9 @@ class HybridConfig:
     tournament_deadline_s: float = 240
     tournament_min_remaining_usd: float = 0.005
     extra_prompt: str = ""  # tournament strategy addendum
+    # Plain-baseline ablation: False removes the gate paragraph from
+    # the builder prompt (pair with repair_rounds=0, contracts={}).
+    use_gates: bool = True
     # V3 orchestration levers (workflow/orchestration.py). Off by
     # default: plain hybrid stays the default winner until a fresh
     # held-out run earns a change. Each flag ablates independently.
@@ -197,6 +200,9 @@ class HybridRunner:
 
     def _system_prompt(self):
         cfg = self.config
+        gates_line = ("- Backend quality gates run after you "
+                      "submit: no hardcoded " if cfg.use_gates
+                      else "- Quality: no hardcoded ")
         return (
             "You are the builder in a contract-first workflow. Work in "
             "/work (current directory). Python 3 standard library only "
@@ -219,7 +225,7 @@ class HybridRunner:
             "- Ship tests/test_*.py (stdlib unittest TestCase style) "
             "covering main paths and edge cases; run them and make "
             "them pass. Unexecuted code is not done.\n"
-            "- Backend quality gates run after you submit: no hardcoded "
+            f"{gates_line}"
             "secrets, no eval/exec or shell-string execution, no "
             "string-built SQL, no swallowed exceptions (except: pass), "
             "no debug prints or breakpoint leftovers in shipped code, "
