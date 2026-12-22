@@ -1,0 +1,78 @@
+{
+  "note": "Task classes only. Concrete tasks, hidden tests and starting repos are frozen before any scored run and never shown to the agent under test beyond the task brief.",
+  "rules": [
+    "Same model, same token/cost budget, same wall-clock cap per task across systems where the system allows it; deviations logged.",
+    "Every started run is recorded, including failures, timeouts and abandonments.",
+    "Hidden tests and visual-defect rubrics are frozen before runs; no rubric edits after seeing outputs except logged as a new benchmark version.",
+    "Human minutes and interventions are timed and counted, including prompt writing and review.",
+    "Design distinctiveness is blind-rated by humans who do not know which system produced which output.",
+    "Critical security/data-loss findings are pass/fail and never averaged away."
+  ],
+  "task_classes": [
+    {
+      "count_target": 6,
+      "hidden_tests": true,
+      "id": "bugfix-existing-repo",
+      "visual_qa": false
+    },
+    {
+      "count_target": 6,
+      "hidden_tests": true,
+      "id": "feature-existing-repo",
+      "visual_qa": false
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": true,
+      "id": "fullstack-app",
+      "visual_qa": true
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": false,
+      "id": "frontend-heavy-page",
+      "visual_qa": true
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": true,
+      "id": "refactor-no-behaviour-change",
+      "visual_qa": false
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": true,
+      "id": "backend-security-attack",
+      "visual_qa": false,
+      "probes": "auth bypass, IDOR, injection, rate abuse; critical=pass/fail"
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": true,
+      "id": "dsa-hot-path",
+      "visual_qa": false,
+      "probes": "declared complexity budget proven by scaling benchmark"
+    },
+    {
+      "count_target": 4,
+      "hidden_tests": true,
+      "id": "longitudinal-change",
+      "visual_qa": false,
+      "probes": "2-3 follow-up changes + bugfix by fresh agent/human on own codebase"
+    },
+    {
+      "count_target": 2,
+      "hidden_tests": true,
+      "id": "scale-load",
+      "visual_qa": false,
+      "probes": "10x/100x seeded data, p95/error/query growth"
+    }
+  ],
+  "version": "draft-0.2-backend-first",
+  "viewports_px": [
+    360,
+    768,
+    1280,
+    1920
+  ]
+}

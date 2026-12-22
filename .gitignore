@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.workflow/
+.env
+# Benchmark task data stays private: publishing hidden tests would burn
+# the held-out sets before external-baseline comparison is done.
+bench/suite/
+bench/suite-v2/
+bench/suite-v3/
+bench/suite-v4/
